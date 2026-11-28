@@ -25,8 +25,9 @@ rounding; test_m4_arch).
 Saved model: the experimental config string is the variant's config with
 " arch=NAME" appended (only for a non-base architecture, so base files stay
 those of m4_compare / m4_variant). m4_infer.parse_config rejects that
-string, so such a file does not load in the device inference path or in
-AudioStudio; load_model / model_prob here read both kinds (a base file
+string, so such a file does not load in the device inference path;
+AudioStudio loads a t4mm file (its port of forward) and rejects the other
+architectures; load_model / model_prob here read both kinds (a base file
 through m4_infer unchanged).
 """
 

@@ -7,7 +7,10 @@ namespace AudioStudio.Core.Model;
 /// The M4 swallow detector of zaitaku-mealpace (<c>analysis/m4_infer.py</c>,
 /// <c>analysis/features_np.py</c>): a weights file (<c>.npz</c>) of one to
 /// three seeds of a small CNN over 40 log-mel bands, and the mel matrix of
-/// its configuration's feature set beside it (<see cref="MelFileNameOf"/>). The arithmetic follows the Python
+/// its configuration's feature set beside it (<see cref="MelFileNameOf"/>).
+/// The CNN is the M4 network (<see cref="BaseArch"/>) or, for a file whose
+/// configuration ends in <c>arch=t4mm</c>, the experimental network of
+/// <c>analysis/m4_arch.py</c> (<see cref="T4mmArch"/>). The arithmetic follows the Python
 /// code: float64 up to the log-mel values, which are rounded to float32;
 /// normalised in float64 and rounded to float32; the CNN in float32 (sums
 /// accumulated in float64 and rounded once); the sigmoid in float64; the
@@ -46,6 +49,22 @@ public sealed class M4Model
         ("conv3.weight", [32, 16, 3, 3]), ("conv3.bias", [32]),
         ("fc.weight", [1, 32]), ("fc.bias", [1]),
     ];
+    /// <summary>conv1..conv3 as base, then max-pool 2 and conv4 (32 -> 32, 3x3, ReLU); the head takes [mean, max] over time (m4_arch.shapes).</summary>
+    private static readonly (string Name, int[] Shape)[] s_t4mmShapes =
+    [
+        ("conv1.weight", [8, 1, 3, 3]), ("conv1.bias", [8]),
+        ("conv2.weight", [16, 8, 3, 3]), ("conv2.bias", [16]),
+        ("conv3.weight", [32, 16, 3, 3]), ("conv3.bias", [32]),
+        ("conv4.weight", [32, 32, 3, 3]), ("conv4.bias", [32]),
+        ("fc.weight", [1, 64]), ("fc.bias", [1]),
+    ];
+    /// <summary>The M4 network: conv1..conv3, mean over time and frequency, linear.</summary>
+    public const string BaseArch = "base";
+    /// <summary>The experimental network of m4_arch: base's convolutions, max-pool 2, conv4, mean over frequency, [mean, max] over time, linear.</summary>
+    public const string T4mmArch = "t4mm";
+    /// <summary>The architectures that m4_arch names (m4_arch.ARCHS); of them this class runs base and t4mm.</summary>
+    private static readonly string[] s_archs = [BaseArch, "mm", T4mmArch, "tcmm"];
+    private const string ArchTag = "arch=";
     private static readonly double[] s_hamming = Hamming(FrameLength);
 
     private readonly double[] _mel;
@@ -55,22 +74,57 @@ public sealed class M4Model
 
     public string Path { get; }
     public string MelPath { get; }
+    /// <summary>The configuration without its <c>arch=</c> tag.</summary>
     public M4Config Config { get; }
+    /// <summary>The network: <see cref="BaseArch"/> or <see cref="T4mmArch"/>.</summary>
+    public string Arch { get; }
+    /// <summary>The file's configuration string as it is, with the <c>arch=</c> tag when it has one.</summary>
+    public string ConfigText { get; }
 
-    private M4Model(string path, string melPath, M4Config config, double[] mel, Seed[] seeds)
+    private M4Model(string path, string melPath, M4Config config, string arch, string configText, double[] mel, Seed[] seeds)
     {
         Path = path;
         MelPath = melPath;
         Config = config;
+        Arch = arch;
+        ConfigText = configText;
         _mel = mel;
         _seeds = seeds;
+    }
+
+    /// <summary>
+    /// The configuration without the architecture, and the architecture, as
+    /// m4_arch.split_config: a trailing <c>" arch=NAME"</c> names a non-base
+    /// architecture (base, or a name m4_arch does not know, is refused); no
+    /// tag is base. Of the other architectures only t4mm is run here.
+    /// </summary>
+    private static (string Config, string Arch) SplitArch(string name, string text)
+    {
+        int space = text.LastIndexOf(' ');
+        if (space < 0 || !text.AsSpan(space + 1).StartsWith(ArchTag, StringComparison.Ordinal))
+        {
+            return (text, BaseArch);
+        }
+        string arch = text[(space + 1 + ArchTag.Length)..];
+        if (!s_archs.Contains(arch) || arch == BaseArch)
+        {
+            throw new ModelContractException($"{name}: unknown architecture in the configuration: \"{text}\"");
+        }
+        if (arch != T4mmArch)
+        {
+            throw new ModelContractException(
+                $"{name}: the architecture {arch} is not supported; only {BaseArch} (no arch= tag) and {T4mmArch} are.");
+        }
+        return (text[..space], arch);
     }
 
     /// <summary>
     /// Reads the weights file and the mel matrix beside it, with the checks
     /// of <c>_check_arrays</c>: a configuration of a CNN (mfe40 or one of its
     /// variants, <see cref="M4Config.CnnSets"/>), exactly
-    /// the keys it needs, each with its shape and dtype, and format 1.
+    /// the keys it needs, each with its shape and dtype, and format 1. A
+    /// configuration ending in <c>arch=t4mm</c> needs t4mm's arrays
+    /// (m4_arch.check_arrays).
     /// </summary>
     public static M4Model Load(string path)
     {
@@ -88,10 +142,12 @@ public sealed class M4Model
         {
             throw new ModelContractException($"{name} has no configuration string (\"config\").");
         }
+        string configText = configArray.ToStrings()[0];
+        (string baseText, string arch) = SplitArch(name, configText);
         M4Config config;
         try
         {
-            config = M4Config.Parse(configArray.ToStrings()[0]);
+            config = M4Config.Parse(baseText);
         }
         catch (FormatException e)
         {
@@ -110,7 +166,7 @@ public sealed class M4Model
         };
         foreach (int s in config.Seeds)
         {
-            foreach ((string key, int[] shape) in s_cnnShapes)
+            foreach ((string key, int[] shape) in arch == T4mmArch ? s_t4mmShapes : s_cnnShapes)
             {
                 want[$"s{s}/{key}"] = (shape, "<f4");
             }
@@ -167,15 +223,16 @@ public sealed class M4Model
             throw new ModelContractException(e.Message);
         }
 
+        int convs = arch == T4mmArch ? 4 : 3;
         Seed[] seeds = config.Seeds.Select(s => new Seed(
             s,
-            [a[$"s{s}/conv1.weight"].ToFloat32(), a[$"s{s}/conv2.weight"].ToFloat32(), a[$"s{s}/conv3.weight"].ToFloat32()],
-            [a[$"s{s}/conv1.bias"].ToFloat32(), a[$"s{s}/conv2.bias"].ToFloat32(), a[$"s{s}/conv3.bias"].ToFloat32()],
+            Enumerable.Range(1, convs).Select(k => a[$"s{s}/conv{k}.weight"].ToFloat32()).ToArray(),
+            Enumerable.Range(1, convs).Select(k => a[$"s{s}/conv{k}.bias"].ToFloat32()).ToArray(),
             a[$"s{s}/fc.weight"].ToFloat32(),
             a[$"s{s}/fc.bias"].ToFloat32()[0],
             a[$"s{s}/mean"].ToFloat64(),
             a[$"s{s}/std"].ToFloat64())).ToArray();
-        return new M4Model(path, melPath, config, mel, seeds);
+        return new M4Model(path, melPath, config, arch, configText, mel, seeds);
     }
 
     /// <summary>The seeds of the ensemble, in the configuration's order.</summary>
@@ -268,7 +325,7 @@ public sealed class M4Model
         return result;
     }
 
-    // ---- the CNN (features_np.cnn_forward) and the ensemble (m4_infer.model_prob) -----
+    // ---- the CNN (features_np.cnn_forward, m4_arch.forward) and the ensemble (m4_infer.model_prob) -----
 
     /// <summary>The ensemble's probability for one window's log-mel values: the mean of the seeds' probabilities.</summary>
     public double Probability(float[] mfe)
@@ -314,6 +371,10 @@ public sealed class M4Model
                 w /= 2;
             }
         }
+        if (s.Conv.Length == 4)
+        {
+            return T4mmHead(s, x, c, h, w);
+        }
         double dot = 0;
         for (int ch = 0; ch < c; ch++)
         {
@@ -325,6 +386,42 @@ public sealed class M4Model
             }
             float mean = (float)sum / (h * w);
             dot += (double)mean * s.Fc[ch];
+        }
+        float z = (float)dot + s.FcBias;
+        return 1.0 / (1.0 + Math.Exp(-(double)z));
+    }
+
+    /// <summary>
+    /// t4mm after conv3 (m4_arch.forward): max-pool 2, conv4 with ReLU, the
+    /// mean over frequency (float32), then per channel the mean and the max
+    /// over time, [means, maxima] -> linear -> sigmoid. Sums in float64,
+    /// each mean rounded to float32 as the base head's.
+    /// </summary>
+    private static double T4mmHead(Seed s, float[] x, int c, int h, int w)
+    {
+        x = MaxPool2(x, c, h, w);
+        h /= 2;
+        w /= 2;
+        x = Conv3x3Relu(x, c, h, w, s.Conv[3], s.Bias[3], c);
+        double dot = 0;
+        for (int ch = 0; ch < c; ch++)
+        {
+            double sumT = 0;
+            float max = float.NegativeInfinity;
+            for (int r = 0; r < h; r++)
+            {
+                double sum = 0;
+                int row = (ch * h + r) * w;
+                for (int col = 0; col < w; col++)
+                {
+                    sum += x[row + col];
+                }
+                float meanF = (float)sum / w;
+                sumT += meanF;
+                max = Math.Max(max, meanF);
+            }
+            float mean = (float)sumT / h;
+            dot += (double)mean * s.Fc[ch] + (double)max * s.Fc[c + ch];
         }
         float z = (float)dot + s.FcBias;
         return 1.0 / (1.0 + Math.Exp(-(double)z));
@@ -403,7 +500,7 @@ public sealed class M4Model
         return y;
     }
 
-    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{System.IO.Path.GetFileName(Path)}: {Config.Text}");
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{System.IO.Path.GetFileName(Path)}: {ConfigText}");
 
     /// <summary>A radix-2 complex FFT of 512 points in float64, with exact-as-possible twiddles.</summary>
     private static class Fft512

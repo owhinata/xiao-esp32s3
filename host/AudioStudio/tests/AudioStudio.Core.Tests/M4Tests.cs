@@ -53,17 +53,19 @@ public sealed class M4Tests(ITestOutputHelper output)
         model.Config.CapSeconds.Should().BeNull();
         model.Config.RefractorySeconds.Should().Be(0.5);
         Path.GetFileName(model.MelPath).Should().Be(M4Model.MelFileName);
+        model.Arch.Should().Be(M4Model.BaseArch);
+        model.ConfigText.Should().Be(model.Config.Text);
     }
 
-    /// <summary>A copy of the weights file with some members left out or replaced.</summary>
-    private static string Altered(string dir, Func<string, bool> keep, Dictionary<string, byte[]>? add = null)
+    /// <summary>A copy of the weights file (or of source) with some members left out or replaced.</summary>
+    private static string Altered(string dir, Func<string, bool> keep, Dictionary<string, byte[]>? add = null, string? source = null)
     {
         string path = Path.Combine(dir, "altered.npz");
         File.Delete(path);
-        using (ZipArchive source = ZipFile.OpenRead(ModelPath))
+        using (ZipArchive original = ZipFile.OpenRead(source ?? ModelPath))
         using (ZipArchive target = ZipFile.Open(path, ZipArchiveMode.Create))
         {
-            foreach (ZipArchiveEntry e in source.Entries.Where(e => keep(e.FullName)))
+            foreach (ZipArchiveEntry e in original.Entries.Where(e => keep(e.FullName)))
             {
                 using System.IO.Stream from = e.Open(), to = target.CreateEntry(e.FullName).Open();
                 from.CopyTo(to);
@@ -433,6 +435,135 @@ public sealed class M4Tests(ITestOutputHelper output)
             File.Copy(Path.Combine(AppContext.BaseDirectory, "models", M4Model.MelFileName), Path.Combine(dir, M4Model.MelFileName));
             Action load = () => M4Model.Load(path);
             load.Should().Throw<ModelContractException>().WithMessage("*mel40_htk_200_4000.npy*");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // ---- the experimental architecture t4mm (m4_arch) ----------------------
+
+    /// <summary>A 0-d numpy string array (the config of a weights file).</summary>
+    private static byte[] ConfigNpy(string text) =>
+        NpyBytes($"<U{text.Length}", "()", Encoding.UTF32.GetBytes(text));
+
+    /// <summary>The t4mm fixture model in dir, with the mel matrix beside it.</summary>
+    private static string T4mmModel(string dir)
+    {
+        string path = Path.Combine(dir, "m4_t4mm_model.npz");
+        File.Copy(Fixture("m4_t4mm_model.npz"), path, true);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "models", M4Model.MelFileName), Path.Combine(dir, M4Model.MelFileName), true);
+        return path;
+    }
+
+    [Fact]
+    public void A_t4mm_model_gives_the_values_of_the_Python_code()
+    {
+        string dir = Directory.CreateTempSubdirectory("audiostudio-m4-").FullName;
+        try
+        {
+            M4Model model = M4Model.Load(T4mmModel(dir));
+            Dictionary<string, NpyArray> f = Npy.ReadNpz(Fixture("m4_t4mm.npz"));
+            model.Arch.Should().Be(M4Model.T4mmArch);
+            model.ConfigText.Should().Be(f["config"].ToStrings()[0]);
+            model.ConfigText.Should().Be(s_model.Value.Config.Text + " arch=t4mm");
+            model.Config.Text.Should().Be(s_model.Value.Config.Text, "the configuration without its arch= tag");
+            model.Seeds.Should().Equal(0, 1, 2);
+            int seeds = model.Seeds.Count;
+
+            float[] mfe = model.Mfe40(Npy.ReadNpz(Fixture("m4_reference.npz"))["signal"].ToFloat64());
+            double[] refSeeds = f["ref_seed_prob"].ToFloat64();
+            for (int i = 0; i < seeds; i++)
+            {
+                Math.Abs(model.SeedProbability(i, mfe) - refSeeds[i]).Should().BeLessThanOrEqualTo(ProbabilityTolerance);
+            }
+            model.Probability(mfe).Should().BeApproximately(f["ref_prob"].ToFloat64()[0], ProbabilityTolerance);
+
+            Dictionary<string, NpyArray> w = Npy.ReadNpz(Fixture("m4_windows.npz"));
+            string[] names = w["names"].ToStrings();
+            short[] windows = w["windows"].ToInt16();
+            double[] prob = f["win_prob"].ToFloat64(), seedProb = f["win_seed_prob"].ToFloat64();
+            double worstP = 0;
+            for (int k = 0; k < names.Length; k++)
+            {
+                float[] m = model.Mfe40(windows.AsSpan(k * M4Model.WindowSamples, M4Model.WindowSamples));
+                double dp = Math.Abs(model.Probability(m) - prob[k]);
+                dp.Should().BeLessThanOrEqualTo(ProbabilityTolerance, names[k]);
+                for (int s = 0; s < seeds; s++)
+                {
+                    Math.Abs(model.SeedProbability(s, m) - seedProb[k * seeds + s]).Should().BeLessThanOrEqualTo(ProbabilityTolerance, names[k]);
+                }
+                worstP = Math.Max(worstP, dp);
+            }
+            Report("t4mm synthetic windows probability, largest difference", worstP);
+
+            short[] stream = StreamSignal();
+            double[] streamProb = f["stream_prob"].ToFloat64(), streamSeedProb = f["stream_seed_prob"].ToFloat64();
+            M4Detector detector = new(model);
+            float[] window = new float[M4Model.WindowSamples];
+            double worst = 0, stepTime = 0;
+            for (int k = 0; k < streamProb.Length; k++)
+            {
+                for (int i = 0; i < window.Length; i++)
+                {
+                    window[i] = stream[k * M4Model.HopSamples + i] / 32768f;
+                }
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                M4Step step = detector.Step(window);
+                stepTime += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                worst = Math.Max(worst, Math.Abs(step.Probability - streamProb[k]));
+                float[] m = model.Mfe40(window);
+                for (int s = 0; s < seeds; s++)
+                {
+                    worst = Math.Max(worst, Math.Abs(model.SeedProbability(s, m) - streamSeedProb[k * seeds + s]));
+                }
+            }
+            Report("t4mm stream probability, largest difference", worst);
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"t4mm: {stepTime / streamProb.Length:F2} ms per window (one thread)"));
+            worst.Should().BeLessThanOrEqualTo(ProbabilityTolerance);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Refuses_architectures_and_t4mm_files_that_do_not_fit()
+    {
+        string dir = Directory.CreateTempSubdirectory("audiostudio-m4-").FullName;
+        try
+        {
+            string text = s_model.Value.Config.Text;
+            Action asBase = () => M4Model.Load(Altered(dir, n => n != "config.npy",
+                new() { ["config.npy"] = ConfigNpy(text + " arch=base") }));
+            asBase.Should().Throw<ModelContractException>().WithMessage("*unknown architecture*arch=base*");
+
+            Action unknown = () => M4Model.Load(Altered(dir, n => n != "config.npy",
+                new() { ["config.npy"] = ConfigNpy(text + " arch=t5") }));
+            unknown.Should().Throw<ModelContractException>().WithMessage("*unknown architecture*arch=t5*");
+
+            Action other = () => M4Model.Load(Altered(dir, n => n != "config.npy",
+                new() { ["config.npy"] = ConfigNpy(text + " arch=mm") }));
+            other.Should().Throw<ModelContractException>().WithMessage("*architecture mm is not supported*");
+
+            // A base file that says t4mm has neither conv4 nor the head of 64.
+            Action baseArrays = () => M4Model.Load(Altered(dir, n => n != "config.npy",
+                new() { ["config.npy"] = ConfigNpy(text + " arch=t4mm") }));
+            baseArrays.Should().Throw<ModelContractException>().WithMessage("*missing: s0/conv4.bias, s0/conv4.weight*");
+
+            string t4 = T4mmModel(dir);
+            Action noConv4 = () => M4Model.Load(Altered(dir, n => n != "s1/conv4.weight.npy", source: t4));
+            noConv4.Should().Throw<ModelContractException>().WithMessage("*missing: s1/conv4.weight;*");
+
+            Action noTag = () => M4Model.Load(Altered(dir, n => n != "config.npy",
+                new() { ["config.npy"] = ConfigNpy(text) }, t4));
+            noTag.Should().Throw<ModelContractException>().WithMessage("*extra: s0/conv4.bias*");
+
+            Action head = () => M4Model.Load(Altered(dir, n => n != "s2/fc.weight.npy",
+                new() { ["s2/fc.weight.npy"] = NpyBytes("<f4", "(1, 32)", new byte[128]) }, t4));
+            head.Should().Throw<ModelContractException>().WithMessage("*s2/fc.weight has the shape (1, 32); it needs (1, 64)*");
         }
         finally
         {

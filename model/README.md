@@ -321,7 +321,8 @@ mean drops duration):
   config string. `--models`, `--front`, `--grid` and `--hum` read the arch
   from the file and score by its network (`m4_arch.load_model` /
   `model_prob`, numpy; `--grid` by PyTorch). `m4_infer` (the device path)
-  and AudioStudio reject such a file. With `--arch`, `--set mfe40
+  rejects such a file; AudioStudio loads a `t4mm` file and rejects the
+  other architectures. With `--arch`, `--set mfe40
   --final-model` is allowed.
 
 ## The evaluation side

@@ -302,6 +302,11 @@ What it computes, with the same arithmetic as that repository's Python code
   and standard deviation, then three 3×3 convolutions with ReLU (2×2 max
   pooling after the first two), the global mean, one fully connected output
   and a sigmoid; the probability is the mean of the seeds' probabilities.
+  A weights file whose configuration string ends in ` arch=t4mm` (the
+  experimental network of `model/analysis/m4_arch.py`) has a fourth stage:
+  after the third convolution a 2×2 max pooling and a 3×3 convolution of 32
+  channels with ReLU, then the mean over frequency, and per channel the mean
+  and the maximum over time (64 values) into the fully connected output.
 - **Post-processing**: hysteresis (a run starts at a probability of at least
   **enter** and goes on while it is at least **exit**), a refractory period
   (a run that starts within 0.5 s of the last window of the run before is
@@ -341,7 +346,8 @@ a file is shown; if it falls
 behind, the status line says by how many windows (from 4 on), and windows
 whose samples left the live buffer (about 2 minutes) before it reached them
 are counted as not valid. A window takes about 6 ms in the Release build
-and 50 ms in the Debug build (one thread, AMD Ryzen 7 8840U). A file is run
+and 50 ms in the Debug build (one thread, AMD Ryzen 7 8840U); with a t4mm
+model about 1.4 times as long. A file is run
 in the background, batches of windows in parallel.
 
 The **Step** and **Window** fields show the detector's fixed 0.25 s and
@@ -362,7 +368,8 @@ file). Below the button:
   positive window of each); clicking one moves the view there;
 - the weights file, its configuration string, the detector's input (`none`
   or the spike filter with its mains frequency), the feature set with its
-  mel bands and mel matrix file, and the time per window.
+  mel bands and mel matrix file, the network for a t4mm model (`network
+  t4mm: ...`), and the time per window.
 
 Under the spectrogram the **probability trace** shows each window's
 probability over the 0.25 s around the window's centre, so that the windows
@@ -386,7 +393,11 @@ configuration's set (`mel40_htk_<low>_4000.npy`). The weights file is read
 without code execution (numpy's `.npz`, a zip of `.npy` arrays) and checked
 as the Python code checks it: exactly the keys the configuration needs, each
 with its shape and dtype, and `format` 1. The CNN configurations of the sets
-`mfe40`, `mfe40f200` and `mfe40f500` are supported.
+`mfe40`, `mfe40f200` and `mfe40f500` are supported, without an `arch=` tag
+(the M4 network) or with ` arch=t4mm` at the end (then the arrays of t4mm:
+`conv4.weight`, `conv4.bias` and a `fc.weight` of 64, as
+`m4_arch.check_arrays`); `arch=base` and the other architectures of
+`m4_arch` (`mm`, `tcmm`) are refused.
 
 A variant is loaded like any model, with **Load…** or on the command line,
 for example (from `host/AudioStudio/`):
@@ -426,7 +437,12 @@ windows and LED over that output read 80 samples late. The C# filter keeps
 its state and computes in double precision as the Python code's float64
 and rounds the output to float as its float32; its samples are compared
 within 1e-6 (they come out equal) and the probabilities within 1e-5 (as for
-the detector without the filter):
+the detector without the filter). From `analysis/m4_arch.py` it writes
+`m4_t4mm_model.npz`, a t4mm weights file of three seeds with fixed-seed
+random weights (not trained; the normalisation of `m4-0038.npz`), and
+`m4_t4mm.npz`, its probabilities (each seed and the ensemble,
+`m4_arch.model_prob`) of the reference signal, the synthetic windows and
+the stream's windows, compared within 1e-5:
 
 ```bash
 ../../model/.venv/bin/python tools/make_m4_fixtures.py \

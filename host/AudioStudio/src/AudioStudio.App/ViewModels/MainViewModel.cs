@@ -2041,12 +2041,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         string filter = runner.SpikeFilterMainsHz is double hz
             ? string.Create(CultureInfo.InvariantCulture, $"spike filter, {hz:0} Hz mains (delay of {MainsSpike.Delay} samples taken off)")
             : "none";
+        string network = model.Arch == M4Model.T4mmArch
+            ? "network  t4mm: conv 1->8->16->32 (3x3), max-pool 2, conv4 32->32 (3x3), mean over frequency, [mean, max] over time\n"
+            : "";
         ModelText = string.Create(CultureInfo.InvariantCulture, $"""
             {Path.GetFileName(model.Path)} (M4 swallow detector)
-            {c.Text}
+            {model.ConfigText}
             input    {filter}
             features {c.Set}: 40 mel bands, {c.MelLowHz} to 4000 Hz ({Path.GetFileName(model.MelPath)})
-            seeds    {string.Join(", ", c.Seeds)}
+            {network}seeds    {string.Join(", ", c.Seeds)}
             post     {post}
             runs     {runner.Runs}{behind}{lagged}
             time     {runner.Milliseconds:F1} ms per window (mean {runner.MeanMilliseconds:F1})

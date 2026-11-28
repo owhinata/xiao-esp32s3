@@ -43,12 +43,23 @@ Files written to --out:
                     through the M4 Detector, the raw signal's probabilities,
                     a 6 s signal at 60 Hz with its output at 60 Hz, and the
                     front-end's constants.
+  m4_t4mm_model.npz, m4_t4mm.npz  when <mealpace>/analysis/m4_arch.py is
+                    there: a model file of the experimental architecture
+                    t4mm (m4_arch.save_model; the configuration of
+                    m4-0038.npz with " arch=t4mm", m4_arch.random_params
+                    from a fixed-seed generator for the seeds 0, 1, 2, and
+                    the normalisation of m4-0038.npz; not trained), and the
+                    probability of each seed and of the ensemble
+                    (m4_arch.model_prob) of the reference signal, of the
+                    synthetic windows of m4_windows.npz and of every window
+                    of the stream of m4_stream.npz.
 """
 
 import argparse
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 
@@ -452,6 +463,50 @@ def main():
         written.append(
             f"mains spike ({k_ms} windows, {sum(r[1] for r in on_rows)} positive with the front-end, "
             f"{sum(p_ >= cfg['enter'] for p_ in raw_prob)} raw windows >= enter)")
+
+    # (g) the experimental architecture t4mm (model/analysis/m4_arch.py).
+    if (mealpace / "analysis" / "m4_arch.py").exists():
+        import m4_arch
+
+        rng_t4 = np.random.default_rng(20261129)
+        nets = {}
+        for s in cfg["seeds"]:
+            nets[s] = SimpleNamespace(
+                params=m4_arch.random_params("t4mm", rng_t4),
+                mean=model["arrays"][f"s{s}/mean"],
+                std=model["arrays"][f"s{s}/std"],
+            )
+        t4_path = out / "m4_t4mm_model.npz"
+        m4_arch.save_model(t4_path, m4_arch.arch_config(model["config"], "t4mm"), nets)
+        tm = m4_arch.load_model(t4_path)
+
+        def t4_probs(X):
+            """(seeds, windows) probabilities of each seed alone, and the ensemble's."""
+            sp_ = [m4_arch.model_prob({**tm, "cfg": dict(tm["cfg"], seeds=(s,))}, X)
+                   for s in tm["cfg"]["seeds"]]
+            return np.stack(sp_), m4_arch.model_prob(tm, X)
+
+        X_win = np.stack(mfe)
+        X_stream = np.stack([
+            fnp.mfe40((stream[k * HOP : k * HOP + WINDOW] / 32768.0).astype(np.float32))
+            for k in range(k_n)
+        ])
+        r_sp, r_p = t4_probs(M[None])
+        w_sp, w_p = t4_probs(X_win)
+        s_sp, s_p = t4_probs(X_stream)
+        np.savez_compressed(
+            out / "m4_t4mm.npz",
+            config=np.array(tm["config"]),
+            ref_seed_prob=r_sp[:, 0].astype(np.float64),
+            ref_prob=np.float64(r_p[0]),
+            win_prob=w_p.astype(np.float64),
+            win_seed_prob=np.ascontiguousarray(w_sp.T, dtype=np.float64),
+            stream_prob=s_p.astype(np.float64),
+            stream_seed_prob=np.ascontiguousarray(s_sp.T, dtype=np.float64),
+        )
+        written.append(
+            f"t4mm (stream probabilities {s_p.min():.3f} to {s_p.max():.3f}, "
+            f"windows {w_p.min():.3f} to {w_p.max():.3f})")
 
     print(
         f"variants: {', '.join(written) or 'none'}", file=sys.stderr)
