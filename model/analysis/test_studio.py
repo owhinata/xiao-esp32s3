@@ -160,5 +160,92 @@ class LoadTest(unittest.TestCase):
             studio.load(str(d3), "mfe40")
 
 
+class PositiveRangeTest(unittest.TestCase):
+    P, N, U = train_eval.POSITIVE, train_eval.NEGATIVE, train_eval.UNUSED
+
+    def expected(self, t, swallows, a, b):
+        """The rule written out per window."""
+        c = t + 0.5
+        out = []
+        for ci in c:
+            if any(s + a <= ci <= s + b for s in swallows):
+                out.append(self.P)
+            elif any(s <= ci <= s + 1.0 for s in swallows):
+                out.append(self.U)
+            elif any(s - 0.5 <= ci <= s + 1.5 for s in swallows):
+                out.append(self.U)
+            else:
+                out.append(self.N)
+        return np.array(out, dtype=np.int8)
+
+    def test_parse_pos(self):
+        self.assertEqual(studio.parse_pos("0:1"), (0.0, 1.0))
+        self.assertEqual(studio.parse_pos("-0.3:0.5"), (-0.3, 0.5))
+        for bad in ("0", "1:0", "0.5:0.5", "a:1", "0:", ":1", "nan:1", "0:inf"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                studio.parse_pos(bad)
+        self.assertEqual(studio.pos_text((-0.3, 0.5)), "[t - 0.3, t + 0.5]")
+        self.assertEqual(studio.DEFAULT_POS_S, (0.0, train_eval.LABEL_POS_S))
+
+    def test_default_is_window_labels(self):
+        t = 0.25 * np.arange(80)
+        for sw in ([], [8.0], [3.0, 3.6, 12.0]):
+            want = train_eval.window_labels(t, sw)
+            got = studio.window_labels(t, sw)
+            np.testing.assert_array_equal(got, want)
+            self.assertEqual(got.dtype, want.dtype)
+            np.testing.assert_array_equal(studio.window_labels(t, sw, (0.0, 1.0)), want)
+
+    def test_ranges(self):
+        t = 0.25 * np.arange(80)
+        c = t + 0.5
+        for a, b in ((-0.25, 0.25), (-0.5, 0.5), (0.2, 0.6), (0.0, 2.0), (-1.0, -0.25)):
+            with self.subTest((a, b)):
+                got = studio.window_labels(t, [8.0], (a, b))
+                np.testing.assert_array_equal(got, self.expected(t, [8.0], a, b))
+                pos = (c >= 8.0 + a) & (c <= 8.0 + b)
+                self.assertTrue((got[pos] == self.P).all())
+                self.assertFalse((got[~pos] == self.P).any())
+                # a window positive by the default rule is never negative
+                was = train_eval.window_labels(t, [8.0]) == self.P
+                self.assertFalse((got[was] == self.N).any())
+        got = studio.window_labels(t, [8.0], (-0.25, 0.25))
+        np.testing.assert_array_equal(np.flatnonzero(got == self.P), [29, 30, 31])
+        # the rest of [t, t + 1.0] (centres 8.5 .. 9.0) and the margin are unused
+        self.assertTrue((got[32:37] == self.U).all())
+        self.assertEqual(got[27], self.N)  # centre 7.25: outside the margin
+        self.assertEqual(got[28], self.U)  # centre 7.5: margin
+        # a range beyond the margin turns negatives positive
+        far = studio.window_labels(t, [8.0], (0.0, 2.0))
+        self.assertEqual(far[38], self.P)  # centre 10.0
+        self.assertEqual(train_eval.window_labels(t, [8.0])[38], self.N)
+
+    def test_neighbouring_swallows(self):
+        t = 0.25 * np.arange(80)
+        sw = [8.0, 9.0]
+        got = studio.window_labels(t, sw, (-0.25, 0.25))
+        np.testing.assert_array_equal(got, self.expected(t, sw, -0.25, 0.25))
+        c = t + 0.5
+        at = lambda x: got[int(np.flatnonzero(np.isclose(c, x))[0])]
+        self.assertEqual(at(8.25), self.P)
+        self.assertEqual(at(8.5), self.U)  # positive for 8.0 by default, in no range
+        self.assertEqual(at(8.75), self.P)  # in the range of 9.0
+        self.assertEqual(at(9.0), self.P)
+        self.assertEqual(at(9.5), self.U)
+        self.assertEqual(at(10.75), self.N)
+
+    def test_load_with_range(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "rec"
+            write_rec(d, rows=[(128000, "swallow")])
+            plain = studio.load(str(d), "mfe40").data
+            moved = studio.load(str(d), "mfe40", (-0.25, 0.25)).data
+            np.testing.assert_array_equal(moved.feats.X, plain.feats.X)
+            np.testing.assert_array_equal(
+                moved.labels, studio.window_labels(plain.feats.t_start_s, [8.0], (-0.25, 0.25))
+            )
+            self.assertEqual(int((moved.labels == self.P).sum()), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

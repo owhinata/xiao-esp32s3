@@ -50,6 +50,26 @@ Usage (from model/):
       swallow check (damage_sessions: swallows found, false indications,
       the positive windows' mean probability and band-energy change).
 
+  python analysis/m4_variant.py data/raw --set mfe40 --arch t4mm --cv \\
+          [--final-model analysis/models/m4-t4mm.npz] [--extra ...] [--test ...]
+      --arch NAME trains the CNN architecture NAME of m4_arch.py (base: the
+      M4 CNN, the default; mm, t4mm, tcmm: heads that can use how long a
+      sound lasts). Training hyper-parameters are those of compare.cnn_fit;
+      --extra-weight and --grid-cv work with it, --shift does not (refused).
+      A non-base model's config ends in " arch=NAME": --models, --front,
+      --grid and --hum score it by its arch; m4_infer (the device path) and
+      AudioStudio do not load it. With --arch other than base, --set mfe40
+      --final-model is allowed.
+  --studio-pos A:B  (with --extra) the AudioStudio recordings' positive
+      windows are those whose centre is in [t + A, t + B] of a swallow t
+      (seconds, A < B; default 0:1.0, train_eval.window_labels' range;
+      --studio-pos=-0.2:0.4 for a negative A);
+      windows that range [t, t + 1.0] makes positive and no [t + A, t + B]
+      holds are unused, the unused margin [t - 0.5, t + 1.5] stays
+      (studio.window_labels). The labels of the throat-microphone sessions
+      do not change. The --test recordings are labelled the same way, but
+      no --test number reads window labels.
+
   --allow-dirty  run although a tracked file has an uncommitted change (the
                  report says so; its numbers are then not reproducible from
                  the commit alone).
@@ -67,14 +87,13 @@ from typing import Sequence
 import numpy as np
 
 import evaluate, features, features_np, features_v2, fixed_eval, m4_compare as mc
-import postprocess, studio, train_eval
+import m4_arch, postprocess, studio, train_eval
+from m4_arch import BASE, load_model, model_prob
 from m4_infer import (
     CNN_SET,
     CNN_SETS,
     FRONT_SETS,
     config_mask,
-    load_model,
-    model_prob,
     parse_config,
 )
 
@@ -242,13 +261,41 @@ def _rec_line(label: str, rec, r: dict) -> str:
     )
 
 
-def _load_recordings(specs, feature_set):
-    return [studio.load(s, feature_set) for s in specs]
+def _load_recordings(specs, feature_set, pos=studio.DEFAULT_POS_S):
+    return [studio.load(s, feature_set, pos) for s in specs]
+
+
+def _pos_note(x_data, studio_pos) -> str:
+    """The extra recordings' positive range and label counts for the report
+    ("" for the default range)."""
+    if studio_pos is None or tuple(studio_pos) == studio.DEFAULT_POS_S:
+        return ""
+    n_pos = sum(int((d.labels == train_eval.POSITIVE).sum()) for d in x_data)
+    n_unused = sum(int((d.labels == train_eval.UNUSED).sum()) for d in x_data)
+    return (
+        f"; positive windows: centre in {studio.pos_text(studio_pos)} of each "
+        f"swallow (--studio-pos), {n_pos} positive / {n_unused} unused"
+    )
+
+
+def _arch_lines(arch: str) -> list:
+    return [] if arch == BASE else [f"- network: {m4_arch.describe(arch)}"]
+
+
+def _fit_score(arch: str, fit, score) -> tuple:
+    """fit and score for the network arch (None keeps m4_compare.Trainer's
+    defaults, compare.cnn_fit / cnn_score, for base)."""
+    if arch == BASE:
+        return fit, score
+    return fit or m4_arch.arch_fit(arch), score or m4_arch.arch_score(arch)
 
 
 def cv(root: Path, feature_set: str, fit=None, score=None, loader=None,
-       extras=(), tests=(), extra_weight: float = 1.0, fold_models=None):
-    """The C4 x P2 cross-validation of m4_compare.run for one CNN set.
+       extras=(), tests=(), extra_weight: float = 1.0, fold_models=None,
+       arch: str = BASE, studio_pos=None):
+    """The C4 x P2 cross-validation of m4_compare.run for one CNN set and the
+    network arch (m4_arch; fit / score default to that arch's).
+    studio_pos (the extras' positive range) is only reported.
     extras (studio.Recording) join the training side of every fold (never
     the validation side; the folds stay those of the training-side
     sessions); tests (studio.Recording) are scored by each fold's models.
@@ -262,6 +309,7 @@ def cv(root: Path, feature_set: str, fit=None, score=None, loader=None,
     names = listing.train
     d_cnn, _, _ = (loader or _loader(feature_set))(root, names)
     x_data = [r.data for r in extras]
+    fit, score = _fit_score(arch, fit, score)
     trainer = mc.Trainer(
         weighted_fit([d.name for d in x_data], extra_weight, fit), score
     )
@@ -309,12 +357,13 @@ def cv(root: Path, feature_set: str, fit=None, score=None, loader=None,
         "",
         f"- training side: {len(names)} sessions (M4_EXPECTED_TRAIN); "
         f"folds by collection day: {', '.join(folds)}",
+        *_arch_lines(arch),
         *(
             [
                 f"- extra training recordings in every fold: "
                 f"{', '.join(d.name for d in x_data)} ({sum(len(d.labels) for d in x_data)} "
                 f"windows, {sum(len(d.swallows) for d in x_data)} swallows, "
-                f"loss weight {extra_weight:g})"
+                f"loss weight {extra_weight:g}){_pos_note(x_data, studio_pos)}"
             ]
             if x_data
             else []
@@ -362,23 +411,26 @@ def cv(root: Path, feature_set: str, fit=None, score=None, loader=None,
 
 def final(root: Path, feature_set: str, out: Path, fit=None, score=None,
           loader=None, extras=(), extra_weight: float = 1.0,
-          shift=None) -> list:
-    """m4_compare.train_final with the variant's configuration; extras
+          shift=None, arch: str = BASE, studio_pos=None) -> list:
+    """m4_compare.train_final with the variant's configuration (for a
+    non-base arch, train_final_arch with the arch in the config); extras
     (studio.Recording) are added to the training sessions; shift
-    (m4_shift.ShiftSpec) names the training windows of fit."""
+    (m4_shift.ShiftSpec) names the training windows of fit; studio_pos (the
+    extras' positive range) is only reported."""
     x_data = [r.data for r in extras]
-    if feature_set == CNN_SET and not x_data and shift is None:
+    if feature_set == CNN_SET and not x_data and shift is None and arch == BASE:
         raise SystemExit(
             "mfe40 の最終モデルは m4_compare.py --final-model で作ります"
         )
-    config = variant_config(feature_set)
+    config = m4_arch.arch_config(variant_config(feature_set), arch)
     base = loader or _loader(feature_set)
+    fit, score = _fit_score(arch, fit, score)
 
     def load(root, names, lr=False):
         d, lrd, info = base(root, names)
         return list(d) + x_data, lrd, info
 
-    lines = mc.train_final(
+    lines = (mc.train_final if arch == BASE else train_final_arch)(
         root,
         out,
         config,
@@ -387,14 +439,15 @@ def final(root: Path, feature_set: str, out: Path, fit=None, score=None,
         load,
     )
     out_lines = [f"## Final model, set={feature_set} (experimental)", ""]
+    out_lines += _arch_lines(arch)
     if shift is not None:
         out_lines.append(f"- training windows: {shift.describe()}")
     if x_data:
         out_lines.append(
             f"- extra training recordings: {', '.join(d.name for d in x_data)} "
             f"({sum(len(d.labels) for d in x_data)} windows, loss weight "
-            f"{extra_weight:g}); the training-side line below counts the "
-            "M4_EXPECTED_TRAIN sessions only"
+            f"{extra_weight:g}){_pos_note(x_data, studio_pos)}; the training-side "
+            "line below counts the M4_EXPECTED_TRAIN sessions only"
         )
     for s in lines[2:]:
         if s.startswith("- `M4-MODEL:"):
@@ -405,9 +458,74 @@ def final(root: Path, feature_set: str, out: Path, fit=None, score=None,
     return out_lines
 
 
+def train_final_arch(root: Path, out: Path, config: str, fit, score,
+                     loader) -> list:
+    """m4_compare.train_final for a config with a non-base arch (m4_arch):
+    the same trainings (m4_compare.Trainer, every seed on all training-side
+    sessions), saved by m4_arch.save_model, read back by m4_arch.load_model
+    and compared (probabilities within 1e-6, identical post-processing
+    output). Returns lines of train_final's form (two heading lines, then
+    the items, the last one the M4-MODEL line)."""
+    out = Path(out)
+    if out.exists():
+        raise SystemExit(f"output exists (not overwritten): {out}")
+    cfg = m4_arch.parse_config(config)
+    if cfg["arch"] == BASE:
+        raise SystemExit("train_final_arch is for a non-base arch")
+    root = Path(root)
+    listing = mc.list_train(root)
+    d_cnn, _, _ = loader(root, listing.train)
+    trainer = mc.Trainer(fit, score)
+    models = {}
+    for s in cfg["seeds"]:
+        where = f"final model (all training-side sessions, seed {s})"
+        models[s] = (
+            trainer.hard if cfg["hard_negative"] else trainer.plain
+        )(d_cnn, s, where)
+    per_seed = [[trainer.score(models[s], d).prob for d in d_cnn] for s in cfg["seeds"]]
+    want = [
+        ps[0] if len(ps) == 1 else postprocess.ensemble_mean(ps)
+        for ps in zip(*per_seed)
+    ]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    m4_arch.save_model(out, config, models)
+    try:
+        loaded = load_model(out)
+        if loaded["config"] != config or loaded["arch"] != cfg["arch"]:
+            raise SystemExit("the config read back differs from the saved one")
+        diff, same = 0.0, True
+        for d, p in zip(d_cnn, want):
+            q = model_prob(loaded, d.feats.X)
+            if len(q):
+                diff = max(diff, float(np.max(np.abs(q - p))))
+            f = d.feats
+            same &= bool(np.array_equal(
+                config_mask(cfg, p, f.valid, f.t_start_s),
+                config_mask(cfg, q, f.valid, f.t_start_s),
+            ))
+        if diff > 1e-6 or not same:
+            raise SystemExit(
+                f"probabilities before / after saving differ by {diff:.3g} "
+                f"(1e-6 at most), post-processing identical: {same}"
+            )
+    except BaseException:
+        out.unlink(missing_ok=True)
+        raise
+    return [
+        "# final model (experimental arch)",
+        "",
+        f"- config: `{config}`",
+        f"- training-side sessions: {len(listing.train)} (M4_EXPECTED_TRAIN)",
+        f"- file: `{out}` ({out.stat().st_size} bytes)",
+        f"- largest probability difference before / after saving: {diff:.3g} "
+        "(1e-6 at most); post-processing output: identical",
+        f"- `M4-MODEL: path={out.as_posix()} sha256={mc.sha256_of(out)}`",
+    ]
+
+
 def score_models(model_paths: Sequence[Path], specs) -> list:
     """Report lines: each model over each test recording (its own set's
-    features)."""
+    features; a model of an experimental arch by that arch's network)."""
     lines = ["## Test recordings", "", *REC_HEAD]
     cache: dict = {}
     for p in model_paths:
@@ -871,8 +989,35 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="with --cv: grid sensitivity of each fold's models over its "
              "validation sessions",
     )
+    ap.add_argument(
+        "--arch", choices=m4_arch.ARCHS, default=BASE,
+        help="with --set and --cv / --final-model: the CNN architecture "
+             "(m4_arch.py; default base, the M4 CNN)",
+    )
+    ap.add_argument(
+        "--studio-pos",
+        help="with --extra: positive windows of the AudioStudio recordings "
+             "have their centre in [t + A, t + B] of a swallow t (A:B seconds; "
+             "default 0:1.0)",
+    )
     ap.add_argument("--allow-dirty", action="store_true")
     a = ap.parse_args(argv)
+    studio_pos = None
+    if a.studio_pos is not None:
+        try:
+            studio_pos = studio.parse_pos(a.studio_pos)
+        except ValueError as e:
+            ap.error(str(e))
+        if not a.extra:
+            ap.error("--studio-pos is used with --extra")
+        if studio_pos == studio.DEFAULT_POS_S:
+            studio_pos = None
+    if a.arch != BASE:
+        if a.shift is not None:
+            ap.error("--shift trains the base network only (no --arch)")
+        if not a.set or not (a.cv or a.final_model):
+            ap.error("--arch is used with --set and --cv / --final-model "
+                     "(a saved model names its arch)")
     shift = None
     if a.shift is not None:
         import m4_shift
@@ -909,7 +1054,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             ap.error("--models は --test と一緒に、学習なしで使う")
     elif not a.set or not (a.cv or a.final_model):
         ap.error("--set と、--cv か --final-model（または --hum、--models）が要る")
-    elif a.set == CNN_SET and a.final_model and not a.extra and shift is None:
+    elif (a.set == CNN_SET and a.final_model and not a.extra and shift is None
+          and a.arch == BASE):
         ap.error("mfe40 の最終モデルは m4_compare.py --final-model で作る")
     if a.extra_weight <= 0:
         ap.error("--extra-weight > 0")
@@ -934,9 +1080,12 @@ def main(argv: Sequence[str] | None = None) -> None:
             a.root, a.grid, a.test, a.grid_train, mc.list_train, mc.is_meal
         )), flush=True)
         return
-    print(f"- config: `{variant_config(a.set)}`")
-    extras = _load_recordings(a.extra, a.set)
-    tests = _load_recordings(a.test, a.set)
+    print(f"- config: `{m4_arch.arch_config(variant_config(a.set), a.arch)}`")
+    if a.arch != BASE:
+        print("\n".join(_arch_lines(a.arch)))
+    pos = studio_pos or studio.DEFAULT_POS_S
+    extras = _load_recordings(a.extra, a.set, pos)
+    tests = _load_recordings(a.test, a.set, pos)
     loader = cached_loader(_loader(a.set))
     fit = None
     if shift is not None:
@@ -950,18 +1099,20 @@ def main(argv: Sequence[str] | None = None) -> None:
         lines, _ = cv(
             a.root, a.set, fit=fit, loader=loader, extras=extras, tests=tests,
             extra_weight=a.extra_weight, fold_models=fold_models,
+            arch=a.arch, studio_pos=studio_pos,
         )
         print("\n" + "\n".join(lines), flush=True)
         if a.grid_cv:
             import m4_shift
 
             print("\n" + "\n".join(m4_shift.cv_grid_lines(
-                a.root, a.set, fold_models, shift
+                a.root, a.set, fold_models, shift, arch=a.arch
             )), flush=True)
     if a.final_model:
         print("\n" + "\n".join(final(
             a.root, a.set, a.final_model, fit=fit, loader=loader, extras=extras,
-            extra_weight=a.extra_weight, shift=shift,
+            extra_weight=a.extra_weight, shift=shift, arch=a.arch,
+            studio_pos=studio_pos,
         )), flush=True)
         if tests:
             print("\n" + "\n".join(score_models([a.final_model], a.test)))

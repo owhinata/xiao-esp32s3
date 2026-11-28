@@ -44,7 +44,8 @@ import numpy as np
 
 import evaluate, features, features_v2, studio, train_eval
 from train_eval import POSITIVE, NEGATIVE, UNUSED
-from m4_infer import CNN_SHAPES, config_mask
+import m4_arch
+from m4_infer import config_mask
 
 HOP_S = evaluate.HOP_S
 WINDOW_S = evaluate.WINDOW_S
@@ -343,18 +344,20 @@ def store_lines(store: ShiftStore, grid_data) -> list:
 # --- scoring ---
 
 
-def torch_prob(models, X) -> np.ndarray:
+def torch_prob(models, X, arch: str = m4_arch.BASE) -> np.ndarray:
     """Mean probability of the models [(params, mean, std)] over X
-    (n, 98, 40), by PyTorch's forward of the same network (agrees with
-    features_np.cnn_forward to float rounding)."""
+    (n, 98, 40), by PyTorch's forward of the same network (m4_arch.make_net
+    of arch; agrees with m4_arch.forward to float rounding)."""
     import compare
 
     torch = compare._torch_setup(0)
     X = np.asarray(X)
     out = np.zeros(len(X))
     for params, mean, std in models:
-        net = compare._make_net(torch)
-        net.load_state_dict({k: torch.from_numpy(np.asarray(params[k])) for k in CNN_SHAPES})
+        net = m4_arch.make_net(torch, arch)
+        net.load_state_dict({
+            k: torch.from_numpy(np.asarray(params[k])) for k in m4_arch.shapes(arch)
+        })
         net.eval()
         p = np.zeros(len(X))
         with torch.no_grad():
@@ -367,8 +370,9 @@ def torch_prob(models, X) -> np.ndarray:
 
 def npz_members(model: dict) -> list:
     a = model["arrays"]
+    keys = m4_arch.shapes(model.get("arch", m4_arch.BASE))
     return [
-        ({k: a[f"s{s}/{k}"] for k in CNN_SHAPES}, a[f"s{s}/mean"], a[f"s{s}/std"])
+        ({k: a[f"s{s}/{k}"] for k in keys}, a[f"s{s}/mean"], a[f"s{s}/std"])
         for s in model["cfg"]["seeds"]
     ]
 
@@ -461,9 +465,11 @@ def agg_line(label: str, what: str, a: dict) -> str:
 
 
 def training_grid(root: Path, sessions, members_of, cfg, feature_set,
-                  windows_fn=None, events_fn=None, span_fn=None) -> dict:
+                  windows_fn=None, events_fn=None, span_fn=None,
+                  arch: str = m4_arch.BASE) -> dict:
     """swallow_grid of each training-side session in sessions, scored by
-    members_of(name) (a list of (params, mean, std)). Returns name -> result."""
+    members_of(name) (a list of (params, mean, std) of the network arch).
+    Returns name -> result."""
     windows_fn = windows_fn or features._throat_windows
     events_fn = events_fn or evaluate.load_events
     span_fn = span_fn or evaluate.throat_session_span
@@ -474,7 +480,7 @@ def training_grid(root: Path, sessions, members_of, cfg, feature_set,
         sw = events_fn(p)
         w = session_windows(x, sample_t, t_lo, t_hi, PHASES, sw, feature_set, n)
         del x
-        prob = torch_prob(members_of(n), w.X)
+        prob = torch_prob(members_of(n), w.X, arch)
         t0, dur = span_fn(p)
         out[n] = swallow_grid(w, prob, sw, cfg, t0, dur)
     return out
@@ -492,9 +498,10 @@ def training_lines(label: str, per_session: dict, is_meal) -> list:
 
 
 def cv_grid_lines(root: Path, feature_set: str, fold_models: dict, shift=None,
-                  **kw) -> list:
-    """Report lines of --grid-cv: each fold's models (mean of the seeds) over
-    that fold's validation sessions (m4_variant.cv's fold_models)."""
+                  arch: str = m4_arch.BASE, **kw) -> list:
+    """Report lines of --grid-cv: each fold's models (mean of the seeds, the
+    network arch) over that fold's validation sessions (m4_variant.cv's
+    fold_models)."""
     import m4_compare as mc
     import m4_variant
 
@@ -505,7 +512,8 @@ def cv_grid_lines(root: Path, feature_set: str, fold_models: dict, shift=None,
         for n in f["val"]:
             members[n] = mem
             order.append(n)
-    per = training_grid(root, order, members.__getitem__, cfg, feature_set, **kw)
+    per = training_grid(root, order, members.__getitem__, cfg, feature_set,
+                        arch=arch, **kw)
     label = shift.name if shift is not None else "grid (plain)"
     return [
         "## Grid sensitivity, cross-validated (each fold's models on its "
@@ -520,7 +528,8 @@ def cv_grid_lines(root: Path, feature_set: str, fold_models: dict, shift=None,
     ]
 
 
-def recording_grid(spec, members, cfg, feature_set) -> tuple:
+def recording_grid(spec, members, cfg, feature_set,
+                   arch: str = m4_arch.BASE) -> tuple:
     """(swallow_grid result, touches [(a, b)], indications in touches per
     phase) of one whole AudioStudio recording."""
     import m4_variant
@@ -536,7 +545,7 @@ def recording_grid(spec, members, cfg, feature_set) -> tuple:
     w = recording_windows(x, PHASES, sw, feature_set, spec.name)
     touches = m4_variant.sync_touches(x)
     del x
-    prob = torch_prob(members, w.X)
+    prob = torch_prob(members, w.X, arch)
     res = swallow_grid(w, prob, sw, cfg, 0.0, dur)
     c = w.t_start_s + WINDOW_S / 2
     in_touch, res["rises_all"] = [], []
@@ -575,12 +584,11 @@ def grid_models(root: Path, model_paths, specs, train_side: bool, list_train,
                 is_meal) -> list:
     """Report lines of --grid: each model over the recordings (whole) and,
     with train_side, over the training-side sessions (in-sample for a model
-    trained on them)."""
-    from m4_infer import load_model
-
+    trained on them). A model of an experimental arch (m4_arch) is scored by
+    that arch's network."""
     models = []
     for p in model_paths:
-        m = load_model(Path(p))
+        m = m4_arch.load_model(Path(p))
         if m["cfg"]["kind"] != "cnn" or m["cfg"]["set"] not in features_v2.CNN_INPUT_SETS:
             raise SystemExit(f"not a CNN model: {p}")
         models.append((Path(p), m))
@@ -597,7 +605,9 @@ def grid_models(root: Path, model_paths, specs, train_side: bool, list_train,
         lines += ["", "### AudioStudio recordings (whole)", "", *REC_HEAD]
         for p, m in models:
             for s in specs:
-                res, touches, it = recording_grid(s, npz_members(m), m["cfg"], m["cfg"]["set"])
+                res, touches, it = recording_grid(
+                    s, npz_members(m), m["cfg"], m["cfg"]["set"], m["arch"]
+                )
                 lines += recording_lines(p.name, s, res, touches, it)
     if train_side:
         names = list_train(root).train
@@ -610,6 +620,7 @@ def grid_models(root: Path, model_paths, specs, train_side: bool, list_train,
         ]
         for p, m in models:
             mem = npz_members(m)
-            per = training_grid(root, names, lambda n: mem, m["cfg"], m["cfg"]["set"])
+            per = training_grid(root, names, lambda n: mem, m["cfg"], m["cfg"]["set"],
+                                arch=m["arch"])
             lines += training_lines(p.name, per, is_meal)
     return lines

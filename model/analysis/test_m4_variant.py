@@ -7,7 +7,8 @@ from unittest import mock
 
 import numpy as np
 
-import compare, features, features_np, fixed_eval, m4_compare as mc, m4_infer
+import compare, features, features_np, fixed_eval, m4_arch, m4_compare as mc
+import m4_infer
 import m4_variant as mv
 import studio, train_eval
 from test_m4_compare import (
@@ -62,6 +63,15 @@ class ConfigTest(unittest.TestCase):
             ["x", "--models", "m.npz"],
             ["x", "--set", "mfe40", "--cv", "--extra-weight", "3"],
             ["x", "--set", "mfe40", "--cv", "--extra", "d", "--extra-weight", "0"],
+            ["x", "--set", "mfe40", "--cv", "--arch", "big"],
+            ["x", "--set", "mfe40", "--cv", "--arch", "t4mm", "--shift", "dense:2"],
+            ["x", "--models", "m.npz", "--test", "r", "--arch", "mm"],
+            ["x", "--grid", "m.npz", "--test", "r", "--arch", "mm"],
+            ["x", "--hum", "m.npz", "--arch", "mm"],
+            ["x", "--arch", "mm"],
+            ["x", "--set", "mfe40", "--cv", "--studio-pos=-0.2:0.4"],
+            ["x", "--set", "mfe40", "--cv", "--extra", "d", "--studio-pos", "0.4:0.2"],
+            ["x", "--set", "mfe40", "--cv", "--extra", "d", "--studio-pos", "0.4"],
         ):
             with self.subTest(argv), contextlib.redirect_stderr(err):
                 with self.assertRaises(SystemExit):
@@ -291,6 +301,64 @@ class VariantExtraRunTest(unittest.TestCase):
         m = m4_infer.load_model(out)
         self.assertEqual(m["config"], fixed_eval.M4_CONFIG)
         self.assertTrue(any("extra training recordings: studio:h" in s for s in fl))
+
+    def test_cv_with_arch_and_studio_pos(self):
+        ex = fake_recording("studio:h@0:10", dims=(2,), swallows=[3.0])
+        with production_ok(self.names):
+            lines, rows = mv.cv(
+                self.root, "mfe40", fake_fit([]), fake_score, make_loader(),
+                extras=[ex], arch="t4mm", studio_pos=(-0.25, 0.25),
+            )
+            base_lines, base_rows = mv.cv(
+                self.root, "mfe40", fake_fit([]), fake_score, make_loader(),
+                extras=[ex], studio_pos=studio.DEFAULT_POS_S,
+            )
+        text = "\n".join(lines)
+        self.assertIn(f"- network: {m4_arch.describe('t4mm')}", text)
+        self.assertIn("centre in [t - 0.25, t + 0.25] of each swallow (--studio-pos)", text)
+        self.assertNotIn("network", "\n".join(base_lines))
+        self.assertNotIn("--studio-pos", "\n".join(base_lines))
+        self.assertEqual(rows["fixed"].metrics, base_rows["fixed"].metrics)
+
+    def test_fit_score_of_arch(self):
+        self.assertEqual(mv._fit_score("base", None, None), (None, None))
+        f, s = mv._fit_score("mm", None, None)
+        self.assertTrue(callable(f) and callable(s))
+        self.assertEqual(mv._fit_score("mm", "F", "S"), ("F", "S"))
+
+    def test_final_with_arch(self):
+        out = self.tmp / "arch.npz"
+        calls = []
+
+        def fit(data, where, seed, sample_weight=None):
+            calls.append(sample_weight is not None)
+            rng = np.random.default_rng(seed)
+            return compare.CnnModel(
+                mean=rng.normal(0, 0.1, 40), std=1.0 + rng.random(40),
+                pos_weight=1.0, params=m4_arch.random_params("tcmm", rng),
+                sessions=tuple(d.name for d in data),
+                n_fit_rows=sum(mc.fit_rows(d) for d in data),
+            )
+
+        ex = fake_recording("studio:h", dims=(98, 40), swallows=[2.0])
+        with production_ok(self.names):
+            fl = mv.final(
+                self.root, "mfe40", out, fit, None, make_loader(dims=(98, 40)),
+                extras=[ex], extra_weight=10.0, arch="tcmm",
+            )
+            with self.assertRaises(SystemExit):  # refuses an existing file
+                mv.final(self.root, "mfe40", out, fit, None,
+                         make_loader(dims=(98, 40)), arch="tcmm")
+        self.assertEqual(calls, [True, True, True])
+        m = m4_arch.load_model(out)
+        self.assertEqual(m["arch"], "tcmm")
+        self.assertEqual(m["config"], fixed_eval.M4_CONFIG + " arch=tcmm")
+        with self.assertRaises(ValueError):
+            m4_infer.load_model(out)
+        self.assertTrue(any(s.startswith("- model: path=") for s in fl))
+        self.assertIn(f"- network: {m4_arch.describe('tcmm')}", fl)
+        lines = mv.score_models([out], [])
+        self.assertEqual(lines[0], "## Test recordings")
 
 
 def spiky_signal(seconds=12.0, bursts=(3.0, 8.0), seed=0):

@@ -19,7 +19,13 @@ Labels follow the application's reading of the marks (MarkReview.cs):
 The swallow times are every `swallow` mark plus every hit no `swallow` mark
 took (the indication's time, the centre of its first positive window). The
 window labels are train_eval.window_labels of those times, as for a
-throat-microphone session.
+throat-microphone session (positive when the window centre is in [t, t + 1.0]
+of a swallow t, unused in the margin [t - 0.5, t + 1.5], negative otherwise).
+A positive range pos = (A, B) (m4_variant.py --studio-pos A:B; default
+(0, 1.0), the rule above) moves the positive windows: the windows whose
+centre is in [t + A, t + B] of any swallow are positive, the windows the rule
+above makes positive and no such range holds are unused (never negative),
+the others keep the rule's label.
 
 Windows: 1.0 s (16000 samples) every 0.25 s from the start of the range, all
 inside the range (so two ranges of one recording share no sample). The
@@ -46,6 +52,7 @@ WINDOW_SAMPLES = features.WINDOW_SAMPLES  # 16000
 SWALLOW_BEFORE_S = 2.0  # MarkReview.SwallowBefore
 SWALLOW_AFTER_S = 3.0  # MarkReview.SwallowAfter
 KINDS = ("swallow", "false", "other", "indication", "setup")
+DEFAULT_POS_S = (0.0, train_eval.LABEL_POS_S)  # train_eval.window_labels' range
 
 
 @dataclass(frozen=True)
@@ -75,6 +82,43 @@ def parse_spec(text: str) -> Spec:
         if a is not None and b is not None and not a < b:
             raise ValueError(f"empty range: {text!r}")
     return Spec(Path(path), a, b)
+
+
+def parse_pos(text: str) -> tuple:
+    """"A:B" (seconds relative to a swallow, A < B) -> (A, B)."""
+    lo, colon, hi = str(text).partition(":")
+    try:
+        if not colon:
+            raise ValueError
+        a, b = float(lo), float(hi)
+    except ValueError:
+        raise ValueError(f"positive range is A:B (seconds): {text!r}") from None
+    if not (np.isfinite(a) and np.isfinite(b) and a < b):
+        raise ValueError(f"positive range needs A < B: {text!r}")
+    return a, b
+
+
+def pos_text(pos) -> str:
+    a, b = pos
+    return f"[t {'+' if a >= 0 else '-'} {abs(a):g}, t {'+' if b >= 0 else '-'} {abs(b):g}]"
+
+
+def window_labels(t_start_s, swallows, pos=DEFAULT_POS_S) -> np.ndarray:
+    """train_eval.window_labels with the positive windows those whose centre
+    is in [t + A, t + B] of a swallow t (pos = (A, B)); the windows that
+    window_labels makes positive and no such range holds are unused. The
+    default pos is window_labels itself."""
+    labels = train_eval.window_labels(t_start_s, swallows)
+    if tuple(pos) == DEFAULT_POS_S:
+        return labels
+    a, b = pos
+    c = np.asarray(t_start_s, dtype=np.float64) + evaluate.WINDOW_S / 2
+    inside = np.zeros(len(c), dtype=bool)
+    for t in swallows:
+        inside |= (c >= t + a) & (c <= t + b)
+    labels[(labels == train_eval.POSITIVE) & ~inside] = train_eval.UNUSED
+    labels[inside] = train_eval.POSITIVE
+    return labels
 
 
 def find_files(d: Path) -> tuple:
@@ -172,7 +216,9 @@ def window_starts(n: int, a: int, b: int) -> np.ndarray:
     return np.arange(a, b - WINDOW_SAMPLES + 1, HOP_SAMPLES, dtype=np.int64)
 
 
-def load(spec: Spec | str, feature_set: str) -> Recording:
+def load(spec: Spec | str, feature_set: str, pos=DEFAULT_POS_S) -> Recording:
+    """The recording of spec as a session of feature_set; pos is the positive
+    range of window_labels."""
     if not isinstance(spec, Spec):
         spec = parse_spec(spec)
     wav, marks_path = find_files(spec.path)
@@ -203,6 +249,6 @@ def load(spec: Spec | str, feature_set: str) -> Recording:
         swallows=swallows,
         t0_s=t0,
         duration_s=t1 - t0,
-        labels=train_eval.window_labels(t_start, swallows),
+        labels=window_labels(t_start, swallows, pos),
     )
     return Recording(spec=spec, data=data, false_indications=rv["false"])

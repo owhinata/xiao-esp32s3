@@ -179,6 +179,17 @@ R=data/studio/<name>
   post-processing output), the fraction of windows at or above 0.85, and the
   median probability inside and outside the intervals `[t, t + 7 s)` of the
   indications marked `false`.
+- `--studio-pos A:B` (with `--extra`; seconds, `A < B`, default `0:1.0`;
+  write `--studio-pos=-0.2:0.4` when `A` is negative) moves the positive
+  windows of the AudioStudio recordings, whose mark sits on the swallow:
+  the windows whose centre is in `[t + A, t + B]` of a swallow `t` are
+  positive, the windows `[t, t + 1.0]` would make positive and no such
+  range holds are unused (never negative), and the unused margin
+  `[t - 0.5, t + 1.5]` stays (`studio.window_labels`). The
+  throat-microphone sessions keep their labels. The `--test` recordings
+  are labelled the same way, but no `--test` number reads window labels.
+  The report prints the range and the extra recordings' positive / unused
+  window counts.
 
 ### Front-end set mfe40ms
 
@@ -281,6 +292,37 @@ grid falls relative to a swallow.
   of `sync_touches`), and with `--grid-train` over the training-side
   sessions (in-sample for a model trained on them). The probabilities
   come from PyTorch's forward of the saved weights.
+
+### CNN architectures
+
+`analysis/m4_arch.py` (through `m4_variant.py --arch NAME`) trains other
+CNN architectures on the same input, so that the network can use how long
+a sound lasts (the M4 CNN's receptive field is 18 frames and its global
+mean drops duration):
+
+| arch | network | parameters |
+|---|---|---|
+| `base` | the M4 CNN: conv 1->8->16->32 (3x3, ReLU, max-pool 2 after the first two), mean over time and frequency, linear | 5921 |
+| `mm` | base's convolutions, mean over frequency, `[mean, max]` over time (64), linear | 5953 |
+| `t4mm` | base's convolutions, max-pool 2, conv4 32->32 (3x3, ReLU; receptive field 38 frames), head as `mm` | 15201 |
+| `tcmm` | base's convolutions, mean over frequency, two 1-D convolutions over time (32->32, kernel 5, dilation 1 and 2, ReLU; receptive field 66 frames), head as `mm` | 16257 |
+
+```
+.venv/bin/python -B analysis/m4_variant.py data/raw --set mfe40 --arch t4mm --cv [--grid-cv] [--extra $R ...] [--test $R ...]
+.venv/bin/python -B analysis/m4_variant.py data/raw --set mfe40 --arch t4mm --final-model analysis/models/m4-t4mm.npz [--extra $R ...] [--test $R]
+```
+
+- Training is `compare.cnn_fit` with the architecture's network (Adam
+  1e-3, batch 64, 20 epochs, seeds 0, 1, 2, the positive weight, the
+  determinism and 4 threads unchanged); `--extra-weight` works,
+  `--shift` is refused with an `--arch` other than `base`. Default `base`:
+  the reports and saved files are those without `--arch`.
+- A saved model of another architecture has `arch=NAME` at the end of its
+  config string. `--models`, `--front`, `--grid` and `--hum` read the arch
+  from the file and score by its network (`m4_arch.load_model` /
+  `model_prob`, numpy; `--grid` by PyTorch). `m4_infer` (the device path)
+  and AudioStudio reject such a file. With `--arch`, `--set mfe40
+  --final-model` is allowed.
 
 ## The evaluation side
 
