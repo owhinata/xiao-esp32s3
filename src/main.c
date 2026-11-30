@@ -25,6 +25,7 @@
 #include "esp_err.h"
 #include "esp_timer.h"
 
+#include "app_init.h"
 #include "app_log.h"
 #include "audio_service.h"
 #include "board.h"
@@ -131,7 +132,7 @@ static void main_thread_entry(ULONG arg)
         LOG_ERR("Could not initialize settings: %d", ret);
     }
     /* The stored networks of "wifi cred", from the store. */
-    zephyr_net_wifi_credentials_init();
+    app_init_post_kernel();
     /*
      * Once lwIP runs: the Telnet shell's listening socket and threads, as
      * rp2040-connect starts it after its network interface (a failure is
@@ -146,7 +147,7 @@ static void main_thread_entry(ULONG arg)
         (void) shell_telnet_init(PROMPT);
         (void) ota_service_init();
         (void) audio_service_init();
-        (void) zephyr_net_app_start();
+        (void) app_net_start();
     }
 
     /* Without the timer the thread's memory stays allocated. */

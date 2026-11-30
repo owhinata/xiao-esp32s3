@@ -4,8 +4,9 @@
  * makes after the error, and its text: this board's counterpart of
  * rp2040-connect's common/compat/include/fault_record.h, with an Xtensa
  * exception frame in place of the Cortex-M0+ one.  The shell's "fault"
- * (common/shell/kernel/kernel_shell.c) includes it by this name; this directory
- * comes before common/compat/include on the include path.
+ * (common/shell/kernel/kernel_shell.c) includes it by this name.  Its text
+ * (fault_record_print() and the lines for the RAM log) is
+ * common/compat/port/esp32s3/fault_record.c.
  *
  * The fault handlers (port/panic.c: an exception no handler takes, the
  * Xtensa layer's panic, the interrupt watchdog, ThreadX's stack check,
@@ -18,8 +19,8 @@
  * A reset by the interrupt watchdog's second stage leaves no record; the
  * next start tells it from the chip's reset reason.
  */
-#ifndef COMPAT_PORT_ESP32S3_FAULT_RECORD_H
-#define COMPAT_PORT_ESP32S3_FAULT_RECORD_H
+#ifndef PORT_FAULT_RECORD_H
+#define PORT_FAULT_RECORD_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -192,4 +193,4 @@ const struct fault_record *fault_last(void);
 }
 #endif
 
-#endif /* COMPAT_PORT_ESP32S3_FAULT_RECORD_H */
+#endif /* PORT_FAULT_RECORD_H */

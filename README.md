@@ -307,7 +307,7 @@ resets the chip 0.6 s later without a record, and the next start says so
 from the chip's reset reason (`Fatal error: interrupt watchdog reset`).  A failed
 `assert()`, `ESP_ERROR_CHECK()` or `abort()` in the Espressif sources (their
 assertions are on, as in ESP-IDF) is recorded with the file and line.  Its layout is this
-board's (`common/compat/port/esp32s3/fault_record.h`), not rp2040-connect's Cortex-M one.
+board's (`port/fault_record.h`), not rp2040-connect's Cortex-M one.
 
 ## How it boots
 
@@ -402,8 +402,8 @@ common/         rp2040-connect's common/, copied at the same paths: the
                 synchronization, Wi-Fi profile) and the commands
                 (shell/<command>/); with this board's part in the
                 port/esp32s3/ directories, its services (services/audio/,
-                services/ota/) and its commands (shell/board/, shell/ota/,
-                shell/uac/, shell/usb/); common/ORIGIN.md says which is which
+                services/ota/) and its commands (shell/ota/, shell/uac/,
+                shell/usb/); common/ORIGIN.md says which is which
 lib/            upstream sources, fetched by CMake; read-only, not tracked
 port/           board and start-up code, and port/esp_compat: what the
                 Espressif sources expect from parts of ESP-IDF that are not built

@@ -7,7 +7,7 @@
  * this board's Wi-Fi driver (port/net/wifi.c, struct
  * net_wifi_reconnect_ops) through common/compat/port/esp32s3/zephyr_net_wifi.c, which
  * defines nina_wifi_set_reconnect_ops().  The header has the NINA name, as
- * common/compat/port/esp32s3/fault_record.h has the name of rp2040-connect's header, so
+ * port/fault_record.h has the name of rp2040-connect's header, so
  * that the copy compiles unchanged (this directory is first on the include
  * path).
  *

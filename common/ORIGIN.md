@@ -19,18 +19,19 @@ the `port/esp32s3/` directories or `src/`:
   `flash_kv_os.c` and `rp2040_timer_us.h` replace;
 - the shared application start (`app/`: `app_main.c`, `app_init.c`,
   `app_main.h`, and `app/port/pico_sdk/` with the command table
-  `commands.c`): `src/main.c` makes their call of the store, this board's
-  `zephyr_net_wifi.c` their start of the Wi-Fi credentials, the time
-  synchronization, the Wi-Fi profile, and their threads with that of the
-  iperf3 server, and `commands.c` has the table;
+  `commands.c`): `src/main.c` makes their call of the store, and this
+  board's `app/port/esp32s3/` has their start of the Wi-Fi credentials, the
+  time synchronization, the Wi-Fi profile, and their threads with that of
+  the iperf3 server (`app_init.c`), and the table (`commands.c`);
 - `compat/net_offload/zephyr_net_init.c`, whose start-up `zephyr_net_wifi.c`
   does;
 - `compat/include/fault_record.h` and `compat/log/fault_record.c`, whose
-  record is laid out for a Cortex-M (`fault_record.h`, `fault_record.c`);
+  record is laid out for a Cortex-M (`port/fault_record.h` of this
+  repository, and `fault_record.c`);
 - the kernel commands' parts for ThreadX and the Pico SDK
   (`shell/kernel/port/threadx/`, `shell/kernel/port/pico_sdk/`: the OS part
   of the generic commands, and `version`, `free` and `ps`), which
-  `kernel_shell_os_impl.h` and `commands.c` replace, and the layer's ThreadX
+  `kernel_shell_os_impl.h` and `kernel_shell_esp32s3.c` replace, and the layer's ThreadX
   priorities and RP2040 port (`compat/port/threadx/priorities_os.h`,
   `compat/port/threadx/rp2040/`), which `priorities_os.h` and
   `zephyr_os_port.h` replace;
@@ -41,9 +42,9 @@ the `port/esp32s3/` directories or `src/`:
 
 Written for this board, and not copies, are the `port/esp32s3/`
 directories (the board's part of a module, where rp2040-connect has
-`port/<os>/`), the services `services/audio/` and `services/ota/`, and the
-commands `shell/board/` (`version`, `free`, `ps` and the command table),
-`shell/ota/`, `shell/uac/` and `shell/usb/`.
+`port/<os>/`; `app/port/esp32s3/` is the board's part of the application
+start), the services `services/audio/` and `services/ota/`, and the
+commands `shell/ota/`, `shell/uac/` and `shell/usb/`.
 
 To compare with the original (only the modified files below should differ):
 
@@ -193,8 +194,11 @@ rest of each is dropped at link time or never expanded:
 
 ## This board's part
 
-In `compat/port/esp32s3/`, except `kernel_shell_os_impl.h`
-(`shell/kernel/port/esp32s3/`) and `commands.c` (`shell/board/`).
+In `compat/port/esp32s3/`, except `kernel_shell_os_impl.h` and
+`kernel_shell_esp32s3.c` (`shell/kernel/port/esp32s3/`), `app_init.c`,
+`app_init.h` and `commands.c` (`app/port/esp32s3/`), and `fault_record.h`
+(`port/` of this repository, beside `port/panic.c`, which fills the record
+in).
 
 | File | The boundary it implements |
 |---|---|
@@ -203,12 +207,15 @@ In `compat/port/esp32s3/`, except `kernel_shell_os_impl.h`
 | `shell_serial_os_impl.h` | Console transport and stdio redirection (`compat/port/shell_serial_os.h`) |
 | `log_ram_os_impl.h` | RAM log: retained section, lock, clock (`compat/port/log_ram_os.h`) |
 | `kernel_shell_os_impl.h` | Tick count, restart, download mode, the record for `fault` (`shell/kernel/port/kernel_shell_os.h`), the counterpart of rp2040-connect's `shell/kernel/port/threadx/kernel_shell_os_impl.h` |
-| `fault_record.h`, `fault_record.c` | The record of a fatal error that `port/panic.c` keeps across the restart (with this board's reasons: abort, failed assertion, failed `ESP_ERROR_CHECK()`), for an Xtensa exception frame: the counterpart of rp2040-connect's `compat/include/fault_record.h` and `compat/log/fault_record.c`, with the same name so that `shell/kernel/kernel_shell.c` includes it (`compat/port/esp32s3` is first on the include path); its text for `fault`, the banner and the RAM log, and taking it at the start |
+| `fault_record.h`, `fault_record.c` | The record of a fatal error that `port/panic.c` keeps across the restart (with this board's reasons: abort, failed assertion, failed `ESP_ERROR_CHECK()`), for an Xtensa exception frame: the counterpart of rp2040-connect's `compat/include/fault_record.h` and `compat/log/fault_record.c`, with the same name so that `shell/kernel/kernel_shell.c` includes it; its text for `fault`, the banner and the RAM log, and taking it at the start |
 | `shell_port.c` | `k_uptime_get()` (rp2040-connect's is in `compat/zephyr_init.c`, not copied), `hwinfo_get_device_id()`.  The layer's tick (`zephyr_compat_tick()`, which `compat/port/threadx/zephyr_kernel_os_impl.h` asks the port to call from the tick interrupt) is not called: it only runs the timeouts of `z_add_timeout()` (delayable work, `k_timer`), and nothing linked adds one; a user of them needs it called from ThreadX's tick hook (`tx_timer_user_isr`) |
-| `zephyr_net_wifi.c`, `zephyr_net_wifi.h` | ESP-IDF's Wi-Fi driver with lwIP (`port/net/wifi.h`) as the offloaded Wi-Fi interface (`struct wifi_mgmt_ops`: scan, connect, disconnect, status), the counterpart of rp2040-connect's `drivers/nina/port/zephyr/nina_net.c`: the interface's address and state (`compat/net_offload/zephyr_net_if.c`) on the driver's notifications, and the thread `wifi_evt` that raises the layer's events one at a time, at the priority of the NINA's Wi-Fi thread (`APP_PRIO_NINA_WIFI`); the start-up of the network event thread, the interface and the `wifi` command (`zephyr_net_initialize()`, as rp2040-connect's `compat/net_offload/zephyr_net_init.c`); the security types of a connection that the driver can require (the rest refused); the Wi-Fi profile's hooks (`nina_wifi_set_reconnect_ops()`) handed to the driver, and the start of the stored networks, of the time synchronization, of the profile and of the iperf3 server's thread (as rp2040-connect's `app/app_init.c` and `app/app_main.c`) |
+| `zephyr_net_wifi.c`, `zephyr_net_wifi.h` | ESP-IDF's Wi-Fi driver with lwIP (`port/net/wifi.h`) as the offloaded Wi-Fi interface (`struct wifi_mgmt_ops`: scan, connect, disconnect, status), the counterpart of rp2040-connect's `drivers/nina/port/zephyr/nina_net.c`: the interface's address and state (`compat/net_offload/zephyr_net_if.c`) on the driver's notifications, and the thread `wifi_evt` that raises the layer's events one at a time, at the priority of the NINA's Wi-Fi thread (`APP_PRIO_NINA_WIFI`); the start-up of the network event thread, the interface and the `wifi` command (`zephyr_net_initialize()`, as rp2040-connect's `compat/net_offload/zephyr_net_init.c`); the security types of a connection that the driver can require (the rest refused); the Wi-Fi profile's hooks (`nina_wifi_set_reconnect_ops()`) handed to the driver |
 | `rp2040_timer_us.h` | The header that `services/time_sync/time_sync.c` includes for rp2040-connect's `common/chip/rp2040/include/rp2040_timer_us.h`: `rp2040_timer_us()`, the RP2040 TIMER there, as this board's uptime clock (`board_uptime_us()`, SYSTIMER), the clock of the layer and of the realtime clock |
 | `nina_wifi.h` | The part of rp2040-connect's NINA driver header (`common/drivers/nina/include/nina_wifi.h`) that `services/wifi_profile/wifi_profile.c` includes: `struct nina_wifi_reconnect_ops` as there and `nina_wifi_set_reconnect_ops()`, which `zephyr_net_wifi.c` defines for this board's driver |
 | `zephyr_net_socket.c`, `zephyr_net_socket.h` | lwIP's sockets as the socket layer's offloaded sockets (`NET_SOCKET_OFFLOAD_REGISTER()`, `struct socket_op_vtable` with poll offloaded to `lwip_poll()`) and its resolver (`socket_offload_dns_register()`), the counterpart of rp2040-connect's `drivers/nina/port/zephyr/nina_socket.c`: the layer's side, with the values of `compat/libc_net`; lwIP's side, with lwIP's values, is `port/net/lwip_bridge.c` behind the neutral `port/net/lwip_bridge.h` |
 | `zephyr_sys_clock.c` | `sys_clock_gettime()`/`sys_clock_settime()` (`compat/port/generic/zephyr/sys/clock.h`; the time synchronization sets the realtime clock) on the SYSTIMER uptime, as rp2040-connect's `compat/port/pico_sdk/zephyr_sys_clock.c` on the RP2040 TIMER; newlib's `_gettimeofday_r()` and `settimeofday()` on the same clock |
 | `flash_kv_os.c` | The key-value area's flash operations (`compat/port/flash_kv_os.h`) on the `settings` partition, through the flash driver (`port/board_flash.h`): the second of the three range checks, the bounds set only once the partition table on the board agrees, a page program trimmed to its bytes that are not 0xff; the counterpart of rp2040-connect's `common/chip/rp2040/rp2040_flash_kv.c` |
-| `commands.c` | `version`, `free`, `ps` (with the run times of ThreadX's execution profile kit), the counterpart of rp2040-connect's `shell/kernel/port/pico_sdk/kernel_shell_pico_sdk.c` with `shell/kernel/port/threadx/kernel_shell_pico_sdk_os.c`, and the command table `shell_engine_cmds[]`, the counterpart of its `app/port/pico_sdk/commands.c` |
+| `kernel_shell_esp32s3.c` | `version`, `free`, `ps` (with the run times of ThreadX's execution profile kit), the counterpart of rp2040-connect's `shell/kernel/port/pico_sdk/kernel_shell_pico_sdk.c` with `shell/kernel/port/threadx/kernel_shell_pico_sdk_os.c` |
+| `commands.c` | The command table `shell_engine_cmds[]`, the counterpart of rp2040-connect's `app/port/pico_sdk/commands.c` |
+| `app_init.c`, `app_init.h` | The start of the stored networks (`app_init_post_kernel()`), and of the time synchronization, of the Wi-Fi profile and of the iperf3 server's thread (`app_net_start()`), as rp2040-connect's `app/app_init.c` and `app/app_main.c` |
+| `esp_log_ram.c` | ESP-IDF's log into the RAM log (`board_esp_log_attach()`), with the layer's line prefix (`compat/internal/log_ring.h`), as rp2040-connect's `compat/port/zephyr/log_ram_backend.c` for Zephyr's log |

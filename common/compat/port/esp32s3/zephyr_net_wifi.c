@@ -41,13 +41,6 @@
  * (wifi_credentials.c, "wifi cred"): it registers its hooks as with the
  * NINA driver (nina_wifi_set_reconnect_ops(), common/compat/port/esp32s3/nina_wifi.h), and
  * this file hands them to the driver (struct net_wifi_reconnect_ops).
- *
- * At the end of the start-up (zephyr_net_app_start()), the network
- * applications of rp2040-connect's start, in its order (app/app_init.c,
- * app/app_main.c): the threads of the time synchronization ("ntp",
- * common/services/time_sync), of the profile and of the iperf3 server
- * ("zperf tcp download", common/compat/zperf_iperf3.c), then the
- * time synchronization's and the profile's initialization.
  */
 #include <errno.h>
 #include <stdatomic.h>
@@ -60,7 +53,6 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_mgmt.h>
-#include <zephyr/net/wifi_credentials.h>
 #include <zephyr/net/wifi_mgmt.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/util.h>
@@ -68,8 +60,6 @@
 #include "priorities.h"
 #include "net/wifi.h"
 #include "nina_wifi.h"
-#include "time_sync.h"
-#include "wifi_profile.h"
 #include "zephyr_compat.h"
 #include "zephyr_net_socket.h"
 #include "zephyr_net_wifi.h"
@@ -684,32 +674,4 @@ int zephyr_net_initialize(void)
 
 	/* SYS_INIT(APPLICATION) of the "wifi" command. */
 	return wifi_shell_init();
-}
-
-void zephyr_net_wifi_credentials_init(void)
-{
-	(void)wifi_credentials_init();
-}
-
-static int thread_started(int ret, const char *name)
-{
-	if (ret < 0) {
-		LOG_ERR("Could not start %s: %d", name, ret);
-	}
-	return ret;
-}
-
-int zephyr_net_app_start(void)
-{
-	int sync = thread_started(K_THREAD_DEFINE_START(time_sync_tid), "time_sync_tid");
-	int profile = thread_started(K_THREAD_DEFINE_START(wifi_reconnect_tid),
-				     "wifi_reconnect_tid");
-	int zperf = thread_started(K_THREAD_DEFINE_START(zperf_server_tid), "zperf_server_tid");
-
-	/* Before wifi_profile_init(), so that the automatic connection's event is seen. */
-	time_sync_init();
-	if (profile == 0) {
-		(void)wifi_profile_init();
-	}
-	return sync < 0 ? sync : profile < 0 ? profile : zperf;
 }

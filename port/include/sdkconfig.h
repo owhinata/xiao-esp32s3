@@ -240,7 +240,7 @@
 
 /*
  * ESP-IDF's log (log component, version 1, text), up to and by default at
- * Info.  port/esp_log_ram.c puts its lines into the RAM log ("dmesg").
+ * Info.  common/compat/port/esp32s3/esp_log_ram.c puts its lines into the RAM log ("dmesg").
  * Levels can be changed at run time (esp_log_level_set()), for all tags
  * together: no per-tag table (ESP-IDF's default keeps one, which takes a
  * mutex and allocates on a tag's first message; this way a message costs
@@ -249,7 +249,7 @@
  * The shell's log layer (common/compat/include/app_log.h) reads
  * CONFIG_LOG_DEFAULT_LEVEL too, as Zephyr's option of that name, wherever
  * this file is visible.  Zephyr's level numbers are ESP-IDF's (3 = Info),
- * so its default stays Info (port/esp_log_ram.c checks).
+ * so its default stays Info (common/compat/port/esp32s3/esp_log_ram.c checks).
  */
 #define CONFIG_LOG_VERSION                      1
 #define CONFIG_LOG_TIMESTAMP_SOURCE_RTOS        1

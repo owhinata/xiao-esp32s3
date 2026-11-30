@@ -1,6 +1,6 @@
 /*
  * Fatal errors: the register dump, the record kept across the restart
- * (common/compat/port/esp32s3/fault_record.h) and the restart.
+ * (port/fault_record.h) and the restart.
  *
  * The entry points, all named by code elsewhere:
  *

@@ -293,7 +293,7 @@ add_executable(app
     "${PORT_DIR}/board_flash_os.c"
     "${PORT_DIR}/syscalls.c"
     "${PORT_DIR}/stdio_wrap.c"
-    "${PORT_DIR}/esp_log_ram.c"
+    "${CMAKE_CURRENT_LIST_DIR}/common/compat/port/esp32s3/esp_log_ram.c"
     "${PORT_DIR}/ota_slots.c"
     "${PORT_DIR}/net/wifi.c"
     "${PORT_DIR}/net/wlanif.c"
@@ -769,7 +769,7 @@ add_library(esp_idf OBJECT
     "${ESP_HAL}/esp_hal_cache/cache_hal.c"
     "${ESP_HAL}/esp_libc/src/heap.c"
     # ESP-IDF's log, version 1 (sdkconfig.h): the parts its ESP_LOGx() and
-    # esp_log_write() reach; port/esp_log_ram.c is its output.
+    # esp_log_write() reach; common/compat/port/esp32s3/esp_log_ram.c is its output.
     "${ESP_HAL}/log/src/log.c"
     "${ESP_HAL}/log/src/os/log_timestamp.c"
     "${ESP_HAL}/log/src/os/log_write.c"
@@ -1120,11 +1120,13 @@ target_link_options(app PRIVATE
 # shell needs, at the same relative paths (common/ORIGIN.md lists the files and
 # says which differ from the original).  The port/esp32s3 directories are
 # what that code expects a board to write, where rp2040-connect has
-# port/<os>; services/{audio,ota} and shell/{board,ota,uac,usb} are this
-# board's own services and commands, in the same form.
+# port/<os>; services/{audio,ota} and shell/{ota,uac,usb} are this board's
+# own services and commands, in the same form, and app/port/esp32s3 is its
+# part of rp2040-connect's application start (common/app).
 #
 # An object library: the commands are reached only through the table in
-# common/shell/board/commands.c, and the tick hook only through a weak reference.
+# common/app/port/esp32s3/commands.c, and the tick hook only through a weak
+# reference.
 set(SHELL_COMMON "${CMAKE_CURRENT_LIST_DIR}/common")
 set(SHELL_PORT   "${SHELL_COMMON}/compat/port/esp32s3")
 
@@ -1242,10 +1244,14 @@ add_library(shell OBJECT
     # This board's services and commands
     "${SHELL_COMMON}/services/audio/audio_service.c"
     "${SHELL_COMMON}/services/ota/ota_service.c"
-    "${SHELL_COMMON}/shell/board/commands.c"
+    "${SHELL_COMMON}/shell/kernel/port/esp32s3/kernel_shell_esp32s3.c"
     "${SHELL_COMMON}/shell/ota/ota_shell.c"
     "${SHELL_COMMON}/shell/uac/uac_shell.c"
-    "${SHELL_COMMON}/shell/usb/usb_shell.c")
+    "${SHELL_COMMON}/shell/usb/usb_shell.c"
+    # This board's part of the application start: the start of the services
+    # and the command table
+    "${SHELL_COMMON}/app/port/esp32s3/app_init.c"
+    "${SHELL_COMMON}/app/port/esp32s3/commands.c")
 # The order is rp2040-connect's (common/compat/port/pico_sdk/compat.cmake):
 # the board's and the OS's parts first, then the parts for an OS without its
 # own model, the network part's Zephyr headers (before the layer's) and the
@@ -1256,8 +1262,9 @@ add_library(shell OBJECT
 # only port/net/lwip_bridge.h of them).  The services' include/ directories
 # are for their users: the key-value store's for src/main.c too, the time
 # synchronization's and the Wi-Fi profile's for the commands and
-# common/compat/port/esp32s3/zephyr_net_wifi.c, which starts them; "ps" of
-# common/shell/board/commands.c reads ps_interval.h of the kernel commands.
+# common/app/port/esp32s3/app_init.c, which starts them; "ps" of
+# common/shell/kernel/port/esp32s3/kernel_shell_esp32s3.c reads
+# ps_interval.h of the kernel commands.
 target_include_directories(shell
     PUBLIC
     "${SHELL_PORT}"
@@ -1275,6 +1282,7 @@ target_include_directories(shell
     "${SHELL_KV_DIR}/include"                   # kv_store.h
     "${SHELL_COMMON}/services/audio/include"    # audio_service.h
     "${SHELL_COMMON}/services/ota/include"      # ota_service.h
+    "${SHELL_COMMON}/app/port/esp32s3"          # app_init.h
     PRIVATE
     "${SHELL_TIME_SYNC_DIR}/include"            # time_sync.h
     "${SHELL_WIFI_PROFILE_DIR}/include"         # wifi_profile.h

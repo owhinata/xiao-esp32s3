@@ -102,7 +102,7 @@ void     board_sys_pre_app_main(void);
 
 /*
  * ESP-IDF's log (ESP_LOGx() of the Espressif sources) into the RAM log, from
- * then on (port/esp_log_ram.c).  Once, after log_ram_initialize().
+ * then on (common/compat/port/esp32s3/esp_log_ram.c).  Once, after log_ram_initialize().
  */
 void     board_esp_log_attach(void);
 
