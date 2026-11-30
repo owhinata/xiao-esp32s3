@@ -387,6 +387,7 @@ The files, in `models/`:
 | `m4-heater-w10.npz` | Experimental: the M4 configuration (`set=mfe40`) trained with one more recording as negative examples, silence with the bursts an electric heater puts into the signal when the wearer touches it (loss weight 10; `model/analysis/m4_variant.py --extra`) |
 | `m4-shift-d2e20.npz`, `m4-shift-d2e10.npz` | Experimental: the M4 configuration (`set=mfe40`, the configuration string is unchanged) trained with windows also half a hop (0.125 s) off the 0.25 s grid, for 20 / 10 epochs (`model/analysis/m4_variant.py --shift dense:2` / `dense:2:10`) |
 | `m4-t4mm-2.npz` | Experimental: the `t4mm` network (`arch=t4mm` in the configuration string), trained on the training-side sessions and four AudioStudio recordings, two meals and two of rubbing the microphone without swallowing (`model/analysis/m4_variant.py --arch t4mm --extra ... --studio-pos=-0.25:0.75`) |
+| `m4-t4mm-4.npz` | Experimental: as `m4-t4mm-2.npz` with two more meals, six AudioStudio recordings in all; marks on the start of shallow swallows are among them |
 | `mel40_htk_200_4000.npy`, `mel40_htk_500_4000.npy` | The variants' mel matrices |
 
 The mel matrix is looked up beside the weights file under the name of the

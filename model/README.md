@@ -16,7 +16,7 @@ messages and decision records are in Japanese.
 
 | Path | Contents |
 |---|---|
-| `analysis/` | the scripts, their tests, the mel matrices, `models/m4-0038.npz` (the M4 model), `models/m4-f200.npz`, `models/m4-f500.npz`, `models/m4-ms.npz`, `models/m4-heater-w10.npz`, `models/m4-shift-d2e20.npz`, `models/m4-shift-d2e10.npz` and `models/m4-t4mm-2.npz` (experimental variants) |
+| `analysis/` | the scripts, their tests, the mel matrices, `models/m4-0038.npz` (the M4 model), `models/m4-f200.npz`, `models/m4-f500.npz`, `models/m4-ms.npz`, `models/m4-heater-w10.npz`, `models/m4-shift-d2e20.npz`, `models/m4-shift-d2e10.npz`, `models/m4-t4mm-2.npz` and `models/m4-t4mm-4.npz` (experimental variants) |
 | `tools/throat_check.py` | reading and checking a throat-microphone session (used by `analysis/features.py`) |
 | `docs/` | evaluation rules (`evaluation.md`), session format (`data-schema.md`), recording protocol, the decision records the code checks or implements (`decisions/`), the markers of the one-time evaluation-side scoring (`log/`) |
 | `data/` | the recordings (not in Git) |
