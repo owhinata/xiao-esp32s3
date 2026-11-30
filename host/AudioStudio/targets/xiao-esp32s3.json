@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
 // The XIAO ESP32S3 with this repository's firmware: the Telnet shell
-// (shell/port/), the audio stream service on TCP 3233
-// (shell/port/audio_service.c), the OTA service on TCP 3232. The replies are
-// those of shell/port/usb_shell.c and uac_shell.c. Patterns are .NET regular
+// (common/), the audio stream service on TCP 3233
+// (common/services/audio/audio_service.c), the OTA service on TCP 3232. The replies are
+// those of common/shell/usb/usb_shell.c and uac_shell.c. Patterns are .NET regular
 // expressions, matched against a line of the reply with its spaces trimmed.
 {
   "name": "xiao-esp32s3",

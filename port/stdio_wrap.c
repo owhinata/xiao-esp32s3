@@ -9,7 +9,7 @@
  * stdout and stderr are one pair of streams for every thread (newlib's
  * __sf[]), and newlib holds a stream's lock for the whole write of these
  * functions.  A write ends in the calling thread's console
- * (shell/port/shell_serial_os_impl.h), and the Telnet console waits up to
+ * (common/compat/port/esp32s3/shell_serial_os_impl.h), and the Telnet console waits up to
  * 10 s for a client that does not read (shell_telnet.c, SEND_WAIT_MS): with
  * the lock held for that long, every other thread's printf() and putchar(),
  * the serial console's among them, would wait too.  The consoles serialize

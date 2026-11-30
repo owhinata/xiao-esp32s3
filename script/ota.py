@@ -10,7 +10,7 @@ confirms it once the board reports that it runs the image that was sent
 (the ELF SHA-256 in its application description).  A reset before the
 confirmation brings the previous image back.
 
-The protocol (shell/port/ota_service.c): a 16-byte header ("XOTA", version
+The protocol (common/services/ota/ota_service.c): a 16-byte header ("XOTA", version
 1, the command, flags, then the image's size or the expected ELF SHA-256's
 first 8 bytes), the image, and one line of text from the board after the
 header and after the image.

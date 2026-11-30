@@ -17,7 +17,7 @@ channel, decimates it by 3 to 16 kHz with a 61-tap low-pass filter (the
 coefficients of scipy's resample_poly(x, 1, 3): a Kaiser window with beta 5,
 cut-off at 1/3, normalised to a sum of 1), and writes to standard output the
 XAUD version 1 stream that the XIAO's audio service sends
-(shell/port/audio_service.c): a 16-byte header ("XAUD", version 1, format 1
+(common/services/audio/audio_service.c): a 16-byte header ("XAUD", version 1, format 1
 = signed 16-bit little-endian mono, 2 reserved bytes, the rate 16000 as 32
 bits, 4 reserved bytes), then blocks of an 8-byte header (the index of the
 block's first sample, 32 bits, wrapping; the sample count, 16 bits; flags,

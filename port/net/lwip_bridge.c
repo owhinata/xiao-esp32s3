@@ -2,7 +2,7 @@
  * lwIP's side of the shell's sockets (lwip_bridge.h): the lwip_*() calls
  * with the values of lwIP and ESP-IDF's <sys/poll.h>, translated from and to
  * the bridge's own.  The other side, with the POSIX values of the shell's
- * headers, is shell/port/zephyr_net_socket.c.
+ * headers, is common/compat/port/esp32s3/zephyr_net_socket.c.
  *
  * Connections accepted here get TCP keepalive (idle 30 s, then a probe
  * every 10 s, 6 probes): a client that vanished without closing (a PC

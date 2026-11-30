@@ -2,7 +2,7 @@
  * The application's OTA slots as ESP-IDF's OTA code (app_update) and the
  * partition table on the board describe them, and the update of the slot
  * that is not running (port/ota_slots.c), for the shell's "ota"
- * (shell/port/ota_shell.c) and the OTA service (shell/port/ota_service.c).
+ * (common/shell/ota/ota_shell.c) and the OTA service (common/services/ota/ota_service.c).
  *
  * No Espressif type appears here: the shell's sources include this header
  * and must not see sdkconfig.h.

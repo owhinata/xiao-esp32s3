@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Receive the XIAO ESP32S3's 16 kHz microphone samples over Wi-Fi.
 
-Connects to the board's audio stream service (shell/port/audio_service.c,
+Connects to the board's audio stream service (common/services/audio/audio_service.c,
 TCP port 3233), checks the stream header and every block, and prints one
 status line per second: the samples received in that second, the gaps
 (samples the board lost, a jump of the block index) and whether the board

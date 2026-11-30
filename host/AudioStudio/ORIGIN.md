@@ -2,7 +2,9 @@
 
 Part of AudioStudio is taken from ImuStudio, the desktop application of
 [rp2040-connect](https://github.com/owhinata/rp2040-connect)
-(`host/ImuStudio/`, at commit `9a4426a`, the last commit that changed it):
+(`host/ImuStudio/`, at commit `9a4426a`; the two later commits that changed
+it, `5003e20` and `e392751`, are fixes made here first, which AudioStudio
+has):
 the layout of the solution, the Telnet shell client and the finding of the
 board, the settings file, the spectrogram picture, the window's layout with
 its shell pane, and the test setup. Its IMU-specific parts (MQTT, attitude,

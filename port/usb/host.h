@@ -3,7 +3,7 @@
  * Library on the USB OTG controller, full speed, through the internal USB
  * PHY on the USB-C connector, with external hubs.  This header does not
  * include esp-usb's or ESP-IDF's: its users (the shell's "usb" command,
- * shell/port) see only these types.
+ * common/shell/usb) see only these types.
  *
  * Not reentrant: one caller at a time, from a thread (the "usb" command
  * holds a lock around each call).

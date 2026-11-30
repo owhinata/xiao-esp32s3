@@ -246,7 +246,7 @@
  * mutex and allocates on a tag's first message; this way a message costs
  * neither, in any context).
  *
- * The shell's log layer (shell/common/compat/include/app_log.h) reads
+ * The shell's log layer (common/compat/include/app_log.h) reads
  * CONFIG_LOG_DEFAULT_LEVEL too, as Zephyr's option of that name, wherever
  * this file is visible.  Zephyr's level numbers are ESP-IDF's (3 = Info),
  * so its default stays Info (port/esp_log_ram.c checks).

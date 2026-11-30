@@ -42,7 +42,7 @@ public class OtaTests
     }
 
     /// <summary>
-    /// The board's OTA service as shell/port/ota_service.c answers: one
+    /// The board's OTA service as common/services/ota/ota_service.c answers: one
     /// command per connection. <paramref name="confirm"/> gives the answer to
     /// each confirmation in turn (null: close without a word, as a board
     /// still restarting would refuse the connection).

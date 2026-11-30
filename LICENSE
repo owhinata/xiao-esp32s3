@@ -35,8 +35,8 @@ notice.
   Microsoft Corporation, Cadence Design Systems and Eclipse ThreadX
   contributors.
 
-- shell/common: copied from https://github.com/owhinata/rp2040-connect
-  (see shell/ORIGIN.md for the list per licence).  Its own files are under
+- common: copied from https://github.com/owhinata/rp2040-connect
+  (see common/ORIGIN.md for the list per licence).  Its own files are under
   the MIT License, Copyright (c) 2025 KatsumiOuwa.  The files derived from
   the Zephyr Project are under the Apache License, Version 2.0, reproduced
   below.  The getopt and fnmatch files are under the 3-Clause BSD License,

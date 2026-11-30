@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AudioStudio.Core.Tests;
 
-/// <summary>The replies of shell/port/usb_shell.c and uac_shell.c, read with the XIAO's target profile.</summary>
+/// <summary>The replies of common/shell/usb/usb_shell.c and uac_shell.c, read with the XIAO's target profile.</summary>
 public class BoardStateTests
 {
     private static readonly BoardState Xiao = TargetProfile.Resolve("xiao-esp32s3").State;
@@ -70,7 +70,7 @@ public class BoardStateTests
     public void Uac_stats_without_output() =>
         Xiao.ParseMicrophone([]).Should().Be(MicrophoneState.Unknown);
 
-    // uac volume (cmd_uac_volume in shell/port/uac_shell.c)
+    // uac volume (cmd_uac_volume in common/shell/uac/uac_shell.c)
 
     [Fact]
     public void Uac_volume_all_known() =>
@@ -133,7 +133,7 @@ public class BoardStateTests
     public void Uac_volume_without_output() =>
         Xiao.ParseVolume([]).Reported.Should().BeFalse();
 
-    // uac hum (print_hum in shell/port/uac_shell.c)
+    // uac hum (print_hum in common/shell/uac/uac_shell.c)
 
     [Theory]
     [InlineData("hum filter: off", "off")]

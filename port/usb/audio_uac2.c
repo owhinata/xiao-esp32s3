@@ -6,7 +6,7 @@
  * terminal, the feature unit on its path.
  *
  * A client of the library of its own, with its task "uac2" (FreeRTOS, at
- * the UAC 1.0 driver's priority, shell/port/priorities_os.h): it runs the
+ * the UAC 1.0 driver's priority, common/compat/port/esp32s3/priorities_os.h): it runs the
  * client's events, which are the devices that come (each one opened for a
  * moment to look for a UAC 2.0 AudioControl interface, bInterfaceProtocol
  * 0x20, and an AudioStreaming one with an isochronous IN endpoint) and go

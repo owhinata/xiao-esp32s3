@@ -12,7 +12,7 @@
 /*
  * Tick rate.  The CCOMPARE reload value is derived from it at start-up.
  * 1 ms is what the Zephyr compatibility layer under the shell is written for
- * (shell/common/compat/port/threadx/zephyr_kernel_os_impl.h refuses anything
+ * (common/compat/port/threadx/zephyr_kernel_os_impl.h refuses anything
  * else).
  */
 #define TX_TIMER_TICKS_PER_SECOND       1000

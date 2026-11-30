@@ -17,7 +17,7 @@
  *                   below.  It must resubmit a transfer before the two
  *                   still queued are done (6 ms with three transfers of
  *                   three 1 ms packets), so it runs above lwIP's "tcpip"
- *                   (shell/port/priorities_os.h).
+ *                   (common/compat/port/esp32s3/priorities_os.h).
  *   "uac2"          audio_uac2.c's client task, the same for a UAC 2.0
  *                   device, at the same priority.
  *   "uac"           this file's, which makes every other call of either,

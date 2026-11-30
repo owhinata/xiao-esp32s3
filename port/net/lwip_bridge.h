@@ -1,7 +1,7 @@
 /*
  * lwIP's sockets for the shell's socket layer (port/net/lwip_bridge.c),
  * with types and constants of their own: the layer's side
- * (shell/port/zephyr_net_socket.c) sees the POSIX names of the shell's
+ * (common/compat/port/esp32s3/zephyr_net_socket.c) sees the POSIX names of the shell's
  * <sys/socket.h>, <netinet/in.h>, <poll.h> and <netdb.h>, lwIP's side those
  * of lwIP and ESP-IDF's <sys/poll.h>, which give the same names other
  * values (SOL_SOCKET, SO_*, MSG_*, POLL*, EAI_*, AI_*) and other layouts

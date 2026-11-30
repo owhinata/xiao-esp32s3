@@ -1116,21 +1116,30 @@ target_link_options(app PRIVATE
 # ---------------------------------------------------------------------------
 # Shell
 # ---------------------------------------------------------------------------
-# shell/common is a copy of the part of rp2040-connect's common/ that the
-# shell needs, at the same relative paths (shell/ORIGIN.md lists the files and
-# says which differ from the original).  shell/port is what that code expects
-# a board to write.
+# common is a copy of the part of rp2040-connect's common/ that the
+# shell needs, at the same relative paths (common/ORIGIN.md lists the files and
+# says which differ from the original).  The port/esp32s3 directories are
+# what that code expects a board to write, where rp2040-connect has
+# port/<os>; services/{audio,ota} and shell/{board,ota,uac,usb} are this
+# board's own services and commands, in the same form.
 #
 # An object library: the commands are reached only through the table in
-# shell/port/commands.c, and the tick hook only through a weak reference.
-set(SHELL_COMMON "${CMAKE_CURRENT_LIST_DIR}/shell/common")
-set(SHELL_PORT   "${CMAKE_CURRENT_LIST_DIR}/shell/port")
+# common/shell/board/commands.c, and the tick hook only through a weak reference.
+set(SHELL_COMMON "${CMAKE_CURRENT_LIST_DIR}/common")
+set(SHELL_PORT   "${SHELL_COMMON}/compat/port/esp32s3")
 
+# The services, each in its directory of common/services with its public
+# headers in include/ (rp2040-connect's services/<name>/port/pico_sdk/*.cmake).
+# The key-value store: kv_store.c with kv_store_wipe() of the builds on the
+# layer's settings (port/generic), on the copies of Zephyr's settings on NVS
+# in the Zephyr build's format, on the flash device of the store's area
+# (zephyr_flash_kv.c, on common/compat/port/esp32s3/flash_kv_os.c), as rp2040-connect's
+# builds on the Pico SDK have them (kv.cmake, kv_store.cmake).
+set(SHELL_KV_DIR "${SHELL_COMMON}/services/kv")
 set(SHELL_KV_SOURCES
-    "${SHELL_COMMON}/imu/kv_store.c"
-    "${SHELL_COMMON}/compat/kv_store_wipe.c"
-    "${SHELL_COMMON}/compat/zephyr_flash_kv.c"
-    "${SHELL_COMMON}/compat/lib/utils/hex.c")
+    "${SHELL_KV_DIR}/kv_store.c"
+    "${SHELL_KV_DIR}/port/generic/kv_store_wipe.c"
+    "${SHELL_COMMON}/compat/zephyr_flash_kv.c")
 # Copies of Zephyr's files (v4.5.0, unchanged in rp2040-connect).
 set(SHELL_KV_ZEPHYR_COPIES
     "${SHELL_COMMON}/compat/subsys/settings/src/settings.c"
@@ -1139,27 +1148,40 @@ set(SHELL_KV_ZEPHYR_COPIES
     "${SHELL_COMMON}/compat/subsys/settings/src/settings_nvs.c"
     "${SHELL_COMMON}/compat/subsys/crc/crc8_sw.c")
 set(SHELL_KV_NVS "${SHELL_COMMON}/compat/subsys/kvss/nvs/nvs.c")
-# The stored Wi-Fi networks and the automatic connection, as
-# rp2040-connect's builds on the Pico SDK have them
-# (common/compat/port/pico_sdk/wifi.cmake): the copies of Zephyr's Wi-Fi
-# credentials with their settings backend (the entries "wifi_cred/<n>"),
-# and the Wi-Fi profile (its thread wifi_reconnect_tid).
-set(SHELL_WIFI_CRED "${SHELL_COMMON}/compat/wifi_credentials.c")
-set(SHELL_WIFI_CRED_BACKEND "${SHELL_COMMON}/compat/wifi_credentials_backend_settings.c")
-set(SHELL_WIFI_PROFILE "${SHELL_COMMON}/imu/wifi_profile.c")
-# Copy of Zephyr's file (v4.5.0, unchanged in rp2040-connect): "wifi cred".
-set(SHELL_WIFI_CRED_SHELL
-    "${SHELL_COMMON}/compat/subsys/net/lib/wifi_credentials/wifi_credentials_shell.c")
-# "zperf": the port's minimal iperf3 (the server's thread zperf_server_tid)
-# and the command, the TCP part of Zephyr's zperf_shell.c.
-set(SHELL_ZPERF
-    "${SHELL_COMMON}/compat/zperf_iperf3.c"
-    "${SHELL_COMMON}/compat/zephyr_zperf_shell.c")
-# "ntp": the time synchronization (its thread time_sync_tid) with its
-# estimate.
+# The stored Wi-Fi networks (wifi.cmake): the copies of Zephyr's Wi-Fi
+# credentials with their settings backend (the entries "wifi_cred/<n>").
+set(SHELL_WIFI_CRED
+    "${SHELL_COMMON}/compat/wifi_credentials.c"
+    "${SHELL_COMMON}/compat/wifi_credentials_backend_settings.c")
+# The Wi-Fi profile (wifi_profile.cmake): the automatic connection, its
+# thread wifi_reconnect_tid.
+set(SHELL_WIFI_PROFILE_DIR "${SHELL_COMMON}/services/wifi_profile")
+set(SHELL_WIFI_PROFILE "${SHELL_WIFI_PROFILE_DIR}/wifi_profile.c")
+# The time synchronization (time_sync.cmake): its thread time_sync_tid,
+# against the default gateway, which the realtime clock of "date" follows,
+# with its estimate (internal/).
+set(SHELL_TIME_SYNC_DIR "${SHELL_COMMON}/services/time_sync")
 set(SHELL_TIME_SYNC
-    "${SHELL_COMMON}/imu/time_sync.c"
-    "${SHELL_COMMON}/imu/time_offset.c")
+    "${SHELL_TIME_SYNC_DIR}/time_sync.c"
+    "${SHELL_TIME_SYNC_DIR}/internal/time_offset.c")
+# The port's minimal iperf3 (zperf.cmake): the server's thread
+# zperf_server_tid.
+set(SHELL_ZPERF "${SHELL_COMMON}/compat/zperf_iperf3.c")
+
+# The commands, one directory each in common/shell (rp2040-connect's
+# shell/<command>/port/pico_sdk/*.cmake).  "kv" uses the hex conversions of
+# the copy of Zephyr's lib/utils/hex.c; "wifi cred" is the copy of Zephyr's
+# wifi_credentials_shell.c (v4.5.0, unchanged in rp2040-connect).
+set(SHELL_CMD_KERNEL "${SHELL_COMMON}/shell/kernel/kernel_shell.c")
+set(SHELL_CMD_IFCONFIG "${SHELL_COMMON}/shell/net/ifconfig_shell.c")
+set(SHELL_CMD_WIFI_CRED "${SHELL_COMMON}/shell/wifi/wifi_credentials_shell.c")
+set(SHELL_CMDS
+    "${SHELL_COMMON}/shell/dmesg/dmesg_shell.c"
+    "${SHELL_COMMON}/shell/kv/kv_shell.c"
+    "${SHELL_COMMON}/compat/lib/utils/hex.c"
+    "${SHELL_COMMON}/shell/ntp/ntp_shell.c"
+    "${SHELL_COMMON}/shell/wifi/wifi_shell.c"
+    "${SHELL_COMMON}/shell/zperf/zperf_shell.c")
 
 add_library(shell OBJECT
     # The Zephyr-compatibility kernel layer on ThreadX
@@ -1169,33 +1191,25 @@ add_library(shell OBJECT
     # RAM log
     "${SHELL_COMMON}/compat/log/log_ram.c"
     "${SHELL_COMMON}/compat/log/log_ring.c"
-    # Shell engine
+    # Shell engine, and the Zephyr shell's command handling (shell_cmd)
     "${SHELL_COMMON}/compat/shell_engine/cli.c"
     "${SHELL_COMMON}/compat/shell_engine/getopt_state.c"
     "${SHELL_COMMON}/compat/shell_engine/shell_argv.c"
     "${SHELL_COMMON}/compat/shell_engine/shell_console.c"
     "${SHELL_COMMON}/compat/shell_engine/shell_engine.c"
     "${SHELL_COMMON}/compat/shell_engine/shell_serial.c"
-    "${SHELL_COMMON}/shell/zshell.c"
-    "${SHELL_COMMON}/shell/subcmd.c"
+    "${SHELL_COMMON}/compat/shell_cmd/zshell.c"
+    "${SHELL_COMMON}/compat/shell_cmd/subcmd.c"
     "${SHELL_COMMON}/compat/subsys/portability/posix/c_lib_ext/fnmatch.c"
     "${SHELL_COMMON}/compat/lib/utils/getopt/getopt.c"
     "${SHELL_COMMON}/compat/lib/utils/getopt/getopt_long.c"
-    # Commands
-    "${SHELL_COMMON}/shell/kernel_shell.c"
-    "${SHELL_COMMON}/shell/dmesg_shell.c"
-    # The network interface, "wifi", "ifconfig" and the network management
-    # layer under them
+    # The network interface and the network management layer under "wifi"
+    # and "ifconfig"
     "${SHELL_COMMON}/compat/net_offload/zephyr_net_if.c"
     "${SHELL_COMMON}/compat/zephyr_net_mgmt.c"
     "${SHELL_COMMON}/compat/zephyr_wifi_mgmt.c"
-    "${SHELL_COMMON}/compat/zephyr_wifi_shell.c"
     "${SHELL_COMMON}/compat/zephyr_wifi_utils.c"
-    "${SHELL_COMMON}/shell/ifconfig_shell.c"
-    "${SHELL_WIFI_CRED}"
-    "${SHELL_WIFI_CRED_BACKEND}"
-    "${SHELL_WIFI_PROFILE}"
-    "${SHELL_WIFI_CRED_SHELL}"
+    ${SHELL_WIFI_CRED}
     # Zephyr's socket layer down to its list of socket implementations, and
     # the network functions newlib lacks (inet_pton(), inet_ntop())
     "${SHELL_COMMON}/compat/net_offload/lib/os/zvfs/zvfs_fdtable.c"
@@ -1206,40 +1220,44 @@ add_library(shell OBJECT
     "${SHELL_COMMON}/compat/libc_net/inet.c"
     # The shell on Telnet
     "${SHELL_COMMON}/compat/shell_engine/shell_telnet.c"
-    # "zperf" (the TCP tests of the iperf3 protocol, rp2040-connect's
-    # zperf.cmake) and "ntp" (the time synchronization against the default
-    # gateway, which the realtime clock of "date" follows, as imu.cmake
-    # builds it)
-    ${SHELL_ZPERF}
-    ${SHELL_TIME_SYNC}
-    # The persistent store and "kv": the copies of Zephyr's settings on NVS
-    # in the Zephyr build's format, on the flash device of the store's area
-    # (zephyr_flash_kv.c, on shell/port/flash_kv_os.c), as rp2040-connect's
-    # builds on the Pico SDK have them (common/compat/port/pico_sdk/kv.cmake)
+    # The services
     ${SHELL_KV_SOURCES}
     ${SHELL_KV_ZEPHYR_COPIES}
     "${SHELL_KV_NVS}"
+    "${SHELL_WIFI_PROFILE}"
+    ${SHELL_TIME_SYNC}
+    "${SHELL_ZPERF}"
+    # The commands
+    "${SHELL_CMD_KERNEL}"
+    "${SHELL_CMD_IFCONFIG}"
+    "${SHELL_CMD_WIFI_CRED}"
+    ${SHELL_CMDS}
     # This board's part
-    "${SHELL_PORT}/audio_service.c"
-    "${SHELL_PORT}/commands.c"
     "${SHELL_PORT}/fault_record.c"
     "${SHELL_PORT}/flash_kv_os.c"
-    "${SHELL_PORT}/ota_service.c"
-    "${SHELL_PORT}/ota_shell.c"
     "${SHELL_PORT}/shell_port.c"
-    "${SHELL_PORT}/uac_shell.c"
-    "${SHELL_PORT}/usb_shell.c"
     "${SHELL_PORT}/zephyr_net_socket.c"
     "${SHELL_PORT}/zephyr_net_wifi.c"
-    "${SHELL_PORT}/zephyr_sys_clock.c")
+    "${SHELL_PORT}/zephyr_sys_clock.c"
+    # This board's services and commands
+    "${SHELL_COMMON}/services/audio/audio_service.c"
+    "${SHELL_COMMON}/services/ota/ota_service.c"
+    "${SHELL_COMMON}/shell/board/commands.c"
+    "${SHELL_COMMON}/shell/ota/ota_shell.c"
+    "${SHELL_COMMON}/shell/uac/uac_shell.c"
+    "${SHELL_COMMON}/shell/usb/usb_shell.c")
 # The order is rp2040-connect's (common/compat/port/pico_sdk/compat.cmake):
 # the board's and the OS's parts first, then the parts for an OS without its
 # own model, the network part's Zephyr headers (before the layer's) and the
-# POSIX network headers newlib lacks, then the layer's and the shell's
-# headers.  The two network directories are the shell's own: their
-# <sys/socket.h>, <poll.h>, <netdb.h>, ... would hide the C library's and
-# lwIP's from the sources that link the shell (lwIP's side of the sockets,
-# port/net/lwip_bridge.c, sees only port/net/lwip_bridge.h of them).
+# POSIX network headers newlib lacks, then the layer's headers.  The two
+# network directories are the shell's own: their <sys/socket.h>, <poll.h>,
+# <netdb.h>, ... would hide the C library's and lwIP's from the sources that
+# link the shell (lwIP's side of the sockets, port/net/lwip_bridge.c, sees
+# only port/net/lwip_bridge.h of them).  The services' include/ directories
+# are for their users: the key-value store's for src/main.c too, the time
+# synchronization's and the Wi-Fi profile's for the commands and
+# common/compat/port/esp32s3/zephyr_net_wifi.c, which starts them; "ps" of
+# common/shell/board/commands.c reads ps_interval.h of the kernel commands.
 target_include_directories(shell
     PUBLIC
     "${SHELL_PORT}"
@@ -1252,17 +1270,32 @@ target_include_directories(shell
     "${SHELL_COMMON}/compat/include"
     "${SHELL_COMMON}/compat/port"
     "${SHELL_COMMON}/compat/internal"
-    "${SHELL_COMMON}/shell/include"
-    "${SHELL_COMMON}/shell/port"
-    "${SHELL_COMMON}/shell/port/generic"
     "${SHELL_COMMON}/compat/lib/utils/getopt"
     "${PORT_DIR}"                               # board.h, board_flash.h, net/wifi.h
-    "${SHELL_COMMON}/imu"                       # kv_store.h
+    "${SHELL_KV_DIR}/include"                   # kv_store.h
+    "${SHELL_COMMON}/services/audio/include"    # audio_service.h
+    "${SHELL_COMMON}/services/ota/include"      # ota_service.h
     PRIVATE
-    # The settings' own headers (<settings/settings_nvs.h>; settings_priv.h
-    # for kv_store_wipe.c)
-    "${SHELL_COMMON}/compat/subsys/settings/include"
-    "${SHELL_COMMON}/compat/subsys/settings/src")
+    "${SHELL_TIME_SYNC_DIR}/include"            # time_sync.h
+    "${SHELL_WIFI_PROFILE_DIR}/include"         # wifi_profile.h
+    "${SHELL_COMMON}/shell/kernel/include"      # ps_interval.h
+    # The settings' own headers (<settings/settings_nvs.h>)
+    "${SHELL_COMMON}/compat/subsys/settings/include")
+# Each part's own headers, for its sources only, as rp2040-connect's
+# .cmake files give them: the settings' private header (its lock) for
+# kv_store_wipe(), the time synchronization's estimate, the Wi-Fi profile's
+# OS part for an OS on the layer's generic kernel part (the thread's ID),
+# and the kernel commands' OS boundary (kernel_shell_os.h, whose OS part
+# kernel_shell_os_impl.h is in port/esp32s3 there).
+set_property(SOURCE "${SHELL_KV_DIR}/port/generic/kv_store_wipe.c" APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${SHELL_COMMON}/compat/subsys/settings/src")
+set_property(SOURCE "${SHELL_TIME_SYNC_DIR}/time_sync.c" APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${SHELL_TIME_SYNC_DIR}/internal")
+set_property(SOURCE "${SHELL_WIFI_PROFILE}" APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${SHELL_WIFI_PROFILE_DIR}/port/generic")
+set_property(SOURCE "${SHELL_CMD_KERNEL}" APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${SHELL_COMMON}/shell/kernel/port"
+    "${SHELL_COMMON}/shell/kernel/port/esp32s3")
 # Z_SHELL_CMD_ROOT_GLOBAL: SHELL_CMD_REGISTER() makes a global root entry for
 # the table.  CONFIG_GETOPT_LONG changes a structure every command sees.
 # CONFIG_WIFI_CREDENTIALS for every source of the shell, as wifi.cmake sets
@@ -1278,38 +1311,37 @@ target_link_libraries(shell PUBLIC threadx)
 # The prelude of the shared sources (the Zephyr build's Kconfig values they
 # use, compat/port/generic/common_prelude.h) on the sources that
 # rp2040-connect's builds on the Pico SDK give it to (compat.cmake,
-# wifi.cmake, kv.cmake, zperf.cmake, imu.cmake), and on the board's sockets
-# for the priority they register with, as rp2040-connect's NINA binding
-# (nina.cmake).  Not on the shell engine, the network part (net_offload,
-# libc_net) and "ifconfig", which are written without it.
+# wifi.cmake, kv.cmake, zperf.cmake and the services' and commands' .cmake
+# files), and on the board's sockets for the priority they register with,
+# as rp2040-connect's NINA binding (nina.cmake).  Not on the shell engine,
+# the network part (net_offload, libc_net), "ifconfig" and the kernel
+# commands, which are written without it.
 set_source_files_properties(
     "${SHELL_COMMON}/compat/log/log_ram.c"
     "${SHELL_COMMON}/compat/log/log_ring.c"
-    "${SHELL_COMMON}/shell/dmesg_shell.c"
-    "${SHELL_COMMON}/shell/zshell.c"
-    "${SHELL_COMMON}/shell/subcmd.c"
+    "${SHELL_COMMON}/compat/shell_cmd/zshell.c"
+    "${SHELL_COMMON}/compat/shell_cmd/subcmd.c"
     "${SHELL_COMMON}/compat/subsys/portability/posix/c_lib_ext/fnmatch.c"
     "${SHELL_COMMON}/compat/lib/utils/getopt/getopt.c"
     "${SHELL_COMMON}/compat/lib/utils/getopt/getopt_long.c"
     "${SHELL_COMMON}/compat/zephyr_net_mgmt.c"
     "${SHELL_COMMON}/compat/zephyr_wifi_mgmt.c"
-    "${SHELL_COMMON}/compat/zephyr_wifi_shell.c"
     "${SHELL_COMMON}/compat/zephyr_wifi_utils.c"
     "${SHELL_PORT}/zephyr_net_socket.c"
-    "${SHELL_WIFI_CRED}"
-    "${SHELL_WIFI_CRED_BACKEND}"
-    "${SHELL_WIFI_PROFILE}"
+    ${SHELL_WIFI_CRED}
     ${SHELL_KV_SOURCES}
-    ${SHELL_ZPERF}
+    "${SHELL_WIFI_PROFILE}"
     ${SHELL_TIME_SYNC}
+    "${SHELL_ZPERF}"
+    ${SHELL_CMDS}
     PROPERTIES COMPILE_OPTIONS "-include;${SHELL_COMMON}/compat/port/generic/common_prelude.h")
 # "usb" decodes descriptors with the types of esp-usb's USB chapter 9 header.
-set_source_files_properties("${SHELL_PORT}/usb_shell.c"
+set_source_files_properties("${SHELL_COMMON}/shell/usb/usb_shell.c"
     PROPERTIES INCLUDE_DIRECTORIES "${ESP_USB_DIR}/include")
-# "wifi cred" as wifi.cmake builds it: with the prelude, and without
+# "wifi cred" as wifi_shell.cmake builds it: with the prelude, and without
 # -Wformat, as it prints a uint32_t (long here) with %d; the values are
 # small, and long and int are both 32 bits and passed alike.
-set_source_files_properties("${SHELL_WIFI_CRED_SHELL}"
+set_source_files_properties("${SHELL_CMD_WIFI_CRED}"
     PROPERTIES COMPILE_OPTIONS "-include;${SHELL_COMMON}/compat/port/generic/common_prelude.h;-Wno-format")
 # The copies of Zephyr's settings and NVS, as kv.cmake builds them: the
 # Zephyr build's Kconfig values first (zephyr_kv_config.h), without -Wundef
@@ -1413,7 +1445,7 @@ set(OTADATA_SIZE "${CMAKE_MATCH_2}")
 
 # The persistent store's partition, "settings": where port/board_flash.c lets
 # writes and erases through and looks for it in the table on the board, and
-# what the store (shell/port/flash_kv_os.c) checks its own constants against.
+# what the store (common/compat/port/esp32s3/flash_kv_os.c) checks its own constants against.
 execute_process(
     COMMAND "${ESP_PYTHON}" "${PARTITION_TOOLS}/parttool.py" -q
             --partition-table-offset ${PARTITION_TABLE_OFFSET}

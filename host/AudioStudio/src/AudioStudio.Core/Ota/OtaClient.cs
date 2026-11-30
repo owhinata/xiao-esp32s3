@@ -40,7 +40,7 @@ public sealed record OtaResult(OtaOutcome Outcome, string Slot, string Answer);
 
 /// <summary>
 /// The client of the board's OTA service (TCP port 3232,
-/// <c>shell/port/ota_service.c</c>): the same sequence as <c>script/ota.py</c>.
+/// <c>common/services/ota/ota_service.c</c>): the same sequence as <c>script/ota.py</c>.
 /// A header of 16 bytes ("XOTA", version 1, the command, flags, then the
 /// image's size or the expected ELF SHA-256's first 8 bytes), the image, and
 /// one line of text from the board after the header and after the image.

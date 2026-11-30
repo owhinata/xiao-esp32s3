@@ -3,8 +3,8 @@
  * UART0 together), ESP-IDF's esp_timer, whose periodic timer blinks the
  * user LED, and ESP-IDF's Wi-Fi driver in station mode with lwIP.
  *
- * The shell is rp2040-connect's (shell/common, with this board's part in
- * shell/port).  Its thread "console" is started by the Zephyr compatibility
+ * The shell is rp2040-connect's (common, with this board's part in
+ * the port/esp32s3 directories).  Its thread "console" is started by the Zephyr compatibility
  * layer it is written on.  esp_timer runs on ThreadX's FreeRTOS
  * compatibility layer: its task "esp_timer" calls the LED callback, woken
  * by the SYSTIMER alarm interrupt, so the LED rate is a direct check of
@@ -124,7 +124,7 @@ static void main_thread_entry(ULONG arg)
      * partition), mounted from a thread as rp2040-connect's application
      * start does it.  Data that is neither Zephyr's NVS nor erased is not
      * touched: every call of the store fails with -EILSEQ until "kv wipe
-     * confirm" (shell/common/compat/zephyr_flash_kv.c logs why).
+     * confirm" (common/compat/zephyr_flash_kv.c logs why).
      */
     ret = kv_store_init();
     if (ret) {

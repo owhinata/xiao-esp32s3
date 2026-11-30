@@ -2,7 +2,7 @@
  * Wi-Fi on the XIAO ESP32S3 (port/net/wifi.c): ESP-IDF's Wi-Fi driver in
  * station mode, with lwIP on top (port/net/wlanif.c).  This header does
  * not include ESP-IDF's or lwIP's: its users (the shell's Wi-Fi interface,
- * shell/port) see only these types.
+ * common/compat/port/esp32s3) see only these types.
  */
 #ifndef PORT_NET_WIFI_H
 #define PORT_NET_WIFI_H

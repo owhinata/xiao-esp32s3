@@ -21,7 +21,7 @@ UART0.
 | HAL | esp-hal-3rdparty `sync/master.c` at `130cda98` (ESP-IDF master of 2026-11-15, v6.3 development) |
 | Toolchain | `xtensa-esp-elf` 16.1.0_20260609 (the one ESP-IDF names at that commit), fetched on first configure |
 | Console | USB Serial/JTAG on the USB-C connector and UART0 on D6/D7 (115200 8N1), together; receive by interrupt on both, UART transmit by interrupt through a 4 KiB ring, USB transmit polled |
-| Shell | The shell of [rp2040-connect](https://github.com/owhinata/rp2040-connect), copied into `shell/common/` |
+| Shell | The shell of [rp2040-connect](https://github.com/owhinata/rp2040-connect), copied into `common/` |
 | Tick | 1000 Hz from CCOMPARE0 (CPU interrupt 6, level 1) |
 | Watchdog | ESP-IDF's interrupt watchdog: timer group 1, fed by every tick; 300 ms without a tick ends in the fault report, 600 ms more in a system reset |
 | Uptime clock | SYSTIMER counter 0 (16 MHz, from the crystal), through `esp_timer_get_time()`; counts from the start of the application |
@@ -253,7 +253,7 @@ second.  `script/audio_rx.py` checks every block, prints a line per second
 (samples per second, gaps, whether the board streams) and with `--wav` writes
 the samples to a WAV file, with the samples the board lost (it fell behind,
 e.g. the link was slow) as zeros.  The board drops a client that takes nothing
-for 3 s.  The protocol is described in `shell/port/audio_service.c`.
+for 3 s.  The protocol is described in `common/services/audio/audio_service.c`.
 
 **The service has no authentication**, like the Telnet shell and the OTA
 service: anyone who reaches the board on the network can listen to the
@@ -307,7 +307,7 @@ resets the chip 0.6 s later without a record, and the next start says so
 from the chip's reset reason (`Fatal error: interrupt watchdog reset`).  A failed
 `assert()`, `ESP_ERROR_CHECK()` or `abort()` in the Espressif sources (their
 assertions are on, as in ESP-IDF) is recorded with the file and line.  Its layout is this
-board's (`shell/port/fault_record.h`), not rp2040-connect's Cortex-M one.
+board's (`common/compat/port/esp32s3/fault_record.h`), not rp2040-connect's Cortex-M one.
 
 ## How it boots
 
@@ -396,8 +396,14 @@ patches/        this repository's patches of the upstream sources in lib/, appli
 ldscript/       linker script, and the check run after linking that the code
                 that has to run from RAM references neither flash nor the
                 code that is in RAM for speed
-shell/common/   shell engine and commands, copied from rp2040-connect
-shell/port/     this board's part of the shell
+common/         rp2040-connect's common/, copied at the same paths: the
+                Zephyr compatibility layer with the shell engine (compat/),
+                the services (services/: key-value store, time
+                synchronization, Wi-Fi profile) and the commands
+                (shell/<command>/); with this board's part in the
+                port/esp32s3/ directories, its services (services/audio/,
+                services/ota/) and its commands (shell/board/, shell/ota/,
+                shell/uac/, shell/usb/); common/ORIGIN.md says which is which
 lib/            upstream sources, fetched by CMake; read-only, not tracked
 port/           board and start-up code, and port/esp_compat: what the
                 Espressif sources expect from parts of ESP-IDF that are not built
@@ -414,7 +420,7 @@ is, and to write only what connects it to ThreadX and to this board.
 that is built, with the pinned commits; each file under `port/` says in its
 header what it is for.  Files copied from elsewhere, and what was changed in
 them, are recorded in [`port/threadx/ORIGIN.md`](port/threadx/ORIGIN.md)
-(the ThreadX port and the FreeRTOS layer) and [`shell/ORIGIN.md`](shell/ORIGIN.md) (the shell);
+(the ThreadX port and the FreeRTOS layer) and [`common/ORIGIN.md`](common/ORIGIN.md) (the shell);
 licences are in [`LICENSE`](LICENSE).
 
 The C library is usable from threads and from `tx_application_define()`, not
