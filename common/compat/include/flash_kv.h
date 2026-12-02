@@ -183,6 +183,53 @@ static inline bool flash_kv_nvs_ate_valid(const uint8_t slot[8],
   return true;
 }
 
+/* The sector offsets of the first ATE slot and of the close slot. */
+
+#define FLASH_KV_NVS_FIRST_SLOT  (FLASH_KV_SECTOR_SIZE - 2 * FLASH_KV_NVS_ATE_SIZE)
+#define FLASH_KV_NVS_CLOSE_SLOT  (FLASH_KV_SECTOR_SIZE - FLASH_KV_NVS_ATE_SIZE)
+
+/* Whether the len bytes at p all read as FLASH_KV_ERASE_VALUE. */
+
+static inline bool flash_kv_erased(const uint8_t *p, size_t len)
+{
+  size_t i;
+
+  for (i = 0; i < len; i++)
+    {
+      if (p[i] != FLASH_KV_ERASE_VALUE)
+        {
+          return false;
+        }
+    }
+
+  return true;
+}
+
+/* An ATE slot as nvs_startup() sees it when it walks the slots of the
+ * write sector down to its write position: a valid ATE
+ * (flash_kv_nvs_ate_valid()), erased (the write position), or neither,
+ * an ATE whose write was interrupted, which NVS steps over.
+ */
+
+enum flash_kv_nvs_slot_e
+{
+  FLASH_KV_NVS_SLOT_ATE = 0,
+  FLASH_KV_NVS_SLOT_ERASED,
+  FLASH_KV_NVS_SLOT_TORN
+};
+
+static inline enum flash_kv_nvs_slot_e
+flash_kv_nvs_slot(const uint8_t slot[8], uint8_t crc, uint32_t slot_pos)
+{
+  if (flash_kv_erased(slot, FLASH_KV_NVS_ATE_SIZE))
+    {
+      return FLASH_KV_NVS_SLOT_ERASED;
+    }
+
+  return flash_kv_nvs_ate_valid(slot, crc, slot_pos, false) ?
+         FLASH_KV_NVS_SLOT_ATE : FLASH_KV_NVS_SLOT_TORN;
+}
+
 /* The NuttX build's earlier format: NuttX's NVS with a 1-byte program
  * unit: an ATE is 16 bytes, struct nvs_ate (12 bytes: id u32, offset u16,
  * len u16, key_len u16, data_crc8, crc8) followed by the "expired" byte
@@ -282,17 +329,25 @@ static inline bool flash_kv_nuttx_ate_plausible(const uint8_t slot[16],
 enum flash_kv_layout_e
 {
   FLASH_KV_LAYOUT_NVS = 0,    /* at least one sector in Zephyr's NVS layout */
-  FLASH_KV_LAYOUT_EMPTY,      /* all erased */
+  FLASH_KV_LAYOUT_EMPTY,      /* erased (first ATE slots aside) */
   FLASH_KV_LAYOUT_NUTTX,      /* the NuttX build's earlier format */
   FLASH_KV_LAYOUT_FOREIGN     /* something else */
 };
 
 /* nvs_sectors: the number of sectors whose close slot or first ATE slot
- * holds a valid ATE of Zephyr's NVS (flash_kv_nvs_ate_valid());
- * nuttx_blocks: the number of 4 KiB blocks whose last two 16-byte slots
- * hold a plausible ATE of NuttX's NVS (flash_kv_nuttx_ate_plausible(),
- * with flash_kv_nuttx_crc8()); erased: the whole area reads as
- * FLASH_KV_ERASE_VALUE.  Any sector of Zephyr's NVS makes the area
+ * holds a valid ATE of Zephyr's NVS (flash_kv_nvs_ate_valid()), or whose
+ * close slot is erased and first ATE slot torn (an interrupted first
+ * write: power lost while NVS wrote the gc-done ATE of an erased area)
+ * with a valid ATE among the slots below it, walked down as nvs_startup()
+ * walks them (flash_kv_nvs_slot(): torn slots stepped over, an erased slot
+ * ends the walk); nuttx_blocks: the number of 4 KiB blocks whose last two
+ * 16-byte slots hold a plausible ATE of NuttX's NVS
+ * (flash_kv_nuttx_ate_plausible(), with flash_kv_nuttx_crc8()); erased:
+ * the whole area reads as FLASH_KV_ERASE_VALUE but for the first ATE slot
+ * of each sector (a first write interrupted before anything else was
+ * written, which NVS steps over).  A NuttX block never has its close slot
+ * half erased (its close ATE fills the last 16 bytes or none), so the
+ * walk never runs on one.  Any sector of Zephyr's NVS makes the area
  * Zephyr's, so that NVS's own recovery (an interrupted
  * garbage collection, a half-written entry, a sector being erased) is
  * left to NVS.  The two layouts do not both match: where NuttX looks
@@ -322,8 +377,9 @@ flash_kv_layout_classify(unsigned nvs_sectors, unsigned nuttx_blocks,
 }
 
 /* The check itself, through flash_kv_os_read() and crc8_ccitt()
- * (zephyr_flash_kv.c): reads the last 32 bytes of each sector and, unless
- * a sector is Zephyr's, the whole area.  Negative errno if a read fails.
+ * (zephyr_flash_kv.c): reads the last 32 bytes of each sector, the slots
+ * below a torn first ATE slot and, unless a sector is Zephyr's, the whole
+ * area.  Negative errno if a read fails.
  */
 
 int flash_kv_layout(enum flash_kv_layout_e *layout);

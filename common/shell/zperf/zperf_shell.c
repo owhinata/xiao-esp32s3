@@ -285,7 +285,10 @@ static int execute_upload(const struct shell *sh, const struct zperf_upload_para
 	return 0;
 }
 
-static int parse_arg(size_t *i, size_t argc, char *argv[])
+/* The value of the option argv[*i], attached ("-S5") or in the next word
+ * ("-S 5", which moves *i to it); adds the words used to *opt_cnt.
+ */
+static int parse_arg(size_t *i, size_t argc, char *argv[], size_t *opt_cnt)
 {
 	int res = -1;
 	const char *str = argv[*i] + 2;
@@ -297,8 +300,11 @@ static int parse_arg(size_t *i, size_t argc, char *argv[])
 		}
 
 		*i += 1;
+		*opt_cnt += 1;
 		str = argv[*i];
 	}
+
+	*opt_cnt += 1;
 
 	errno = 0;
 	if (strncmp(str, "0x", 2) == 0) {
@@ -332,7 +338,7 @@ static int cmd_tcp_upload(const struct shell *sh, size_t argc, char *argv[])
 
 		switch (argv[i][1]) {
 		case 'S': {
-			int tos = parse_arg(&i, argc, argv);
+			int tos = parse_arg(&i, argc, argv, &opt_cnt);
 
 			if (tos < 0 || tos > UINT8_MAX) {
 				shell_fprintf(sh, SHELL_WARNING, "Parse error: %s\n", argv[i]);
@@ -340,7 +346,6 @@ static int cmd_tcp_upload(const struct shell *sh, size_t argc, char *argv[])
 			}
 
 			param.options.tos = tos;
-			opt_cnt += 2;
 			break;
 		}
 

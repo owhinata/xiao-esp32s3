@@ -168,28 +168,66 @@ int flash_get_page_info_by_offs(const struct device *dev, off_t offset,
 	return 0;
 }
 
+/* A sector whose first ATE slot is torn and close slot erased: Zephyr's
+ * NVS if, walking the slots below the first one down to an erased slot
+ * as nvs_startup() does, one holds a valid ATE.
+ */
+static int kv_layout_torn_sector(uint32_t start, bool *nvs)
+{
+	uint8_t slot[FLASH_KV_NVS_ATE_SIZE];
+	int rc;
+
+	*nvs = false;
+	for (uint32_t pos = FLASH_KV_NVS_FIRST_SLOT - FLASH_KV_NVS_ATE_SIZE; pos > 0;
+	     pos -= FLASH_KV_NVS_ATE_SIZE) {
+		rc = flash_kv_os_read(start + pos, slot, sizeof(slot));
+		if (rc) {
+			return rc;
+		}
+		switch (flash_kv_nvs_slot(slot, crc8_ccitt(0xff, slot, FLASH_KV_NVS_ATE_CRC_LEN),
+					  pos)) {
+		case FLASH_KV_NVS_SLOT_ATE:
+			*nvs = true;
+			return 0;
+		case FLASH_KV_NVS_SLOT_ERASED:
+			return 0;
+		default:
+			break;
+		}
+	}
+	return 0;
+}
+
 int flash_kv_layout(enum flash_kv_layout_e *layout)
 {
 	unsigned int nvs_sectors = 0, nuttx_blocks = 0;
 	uint8_t tail[32];
-	bool erased = true;
+	bool erased = true, nvs;
 	int rc;
 
 	for (uint32_t sector = 0; sector < FLASH_KV_SECTORS; sector++) {
-		uint32_t end = FLASH_KV_OFFSET + (sector + 1) * FLASH_KV_SECTOR_SIZE;
+		uint32_t start = FLASH_KV_OFFSET + sector * FLASH_KV_SECTOR_SIZE;
 		const uint8_t *nvs_first = &tail[16], *nvs_close = &tail[24];
 
-		rc = flash_kv_os_read(end - sizeof(tail), tail, sizeof(tail));
+		rc = flash_kv_os_read(start + FLASH_KV_SECTOR_SIZE - sizeof(tail), tail,
+				      sizeof(tail));
 		if (rc) {
 			return rc;
 		}
 		if (flash_kv_nvs_ate_valid(
 			    nvs_first, crc8_ccitt(0xff, nvs_first, FLASH_KV_NVS_ATE_CRC_LEN),
-			    FLASH_KV_SECTOR_SIZE - 2 * FLASH_KV_NVS_ATE_SIZE, false) ||
+			    FLASH_KV_NVS_FIRST_SLOT, false) ||
 		    flash_kv_nvs_ate_valid(nvs_close,
 					   crc8_ccitt(0xff, nvs_close, FLASH_KV_NVS_ATE_CRC_LEN),
-					   FLASH_KV_SECTOR_SIZE - FLASH_KV_NVS_ATE_SIZE, true)) {
+					   FLASH_KV_NVS_CLOSE_SLOT, true)) {
 			nvs_sectors++;
+		} else if (flash_kv_erased(nvs_close, FLASH_KV_NVS_ATE_SIZE) &&
+			   !flash_kv_erased(nvs_first, FLASH_KV_NVS_ATE_SIZE)) {
+			rc = kv_layout_torn_sector(start, &nvs);
+			if (rc) {
+				return rc;
+			}
+			nvs_sectors += nvs;
 		}
 		if (flash_kv_nuttx_ate_plausible(
 			    &tail[0], flash_kv_nuttx_crc8(&tail[0], FLASH_KV_NUTTX_ATE_CRC_LEN),
@@ -200,6 +238,7 @@ int flash_kv_layout(enum flash_kv_layout_e *layout)
 			nuttx_blocks++;
 		}
 	}
+	/* Erased but for the first ATE slot of each sector. */
 	for (uint32_t off = 0; off < FLASH_KV_SIZE && erased && nvs_sectors == 0;
 	     off += sizeof(tail)) {
 		rc = flash_kv_os_read(FLASH_KV_OFFSET + off, tail, sizeof(tail));
@@ -207,7 +246,10 @@ int flash_kv_layout(enum flash_kv_layout_e *layout)
 			return rc;
 		}
 		for (size_t i = 0; i < sizeof(tail); i++) {
-			if (tail[i] != FLASH_KV_ERASE_VALUE) {
+			uint32_t pos = (off + i) % FLASH_KV_SECTOR_SIZE;
+
+			if (tail[i] != FLASH_KV_ERASE_VALUE &&
+			    (pos < FLASH_KV_NVS_FIRST_SLOT || pos >= FLASH_KV_NVS_CLOSE_SLOT)) {
 				erased = false;
 				break;
 			}

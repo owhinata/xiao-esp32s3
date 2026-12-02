@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* The "wifi" command of the Zephyr build (Zephyr v4.5.0) for the ports
+/* The "wifi" command of the Zephyr build (Zephyr v4.5.0 with the Zephyr
+ * build's local patches 0013 and 0015 of wifi_shell.c) for the ports
  * without Zephyr's network shell: the part of subsys/net/l2/wifi/wifi_shell.c
  * that the NINA-W102 driver (common/drivers/nina/nina_wifi.c through its
  * Zephyr binding, common/drivers/nina/port/zephyr/nina_net.c) can serve,
@@ -350,12 +351,42 @@ static struct net_if *get_iface(void)
 	return iface;
 }
 
+/* An SSID as text: printable ASCII as it is, '\\' and every other byte as
+ * \xNN, so that the SSID of a network in range cannot put control
+ * characters on the terminal.  At most WIFI_SSID_MAX_LEN bytes of SSID;
+ * BUF holds WIFI_SSID_TXT_MAX bytes.
+ */
+#define WIFI_SSID_TXT_MAX (WIFI_SSID_MAX_LEN * 4 + 1)
+
+static const char *wifi_ssid_txt(const uint8_t *ssid, size_t len, char *buf)
+{
+	static const char hex[] = "0123456789abcdef";
+	size_t n = 0;
+
+	len = MIN(len, WIFI_SSID_MAX_LEN);
+	for (size_t i = 0; i < len; i++) {
+		uint8_t c = ssid[i];
+
+		if (c >= 0x20 && c <= 0x7e && c != '\\') {
+			buf[n++] = (char)c;
+		} else {
+			buf[n++] = '\\';
+			buf[n++] = 'x';
+			buf[n++] = hex[c >> 4];
+			buf[n++] = hex[c & 0xf];
+		}
+	}
+	buf[n] = '\0';
+
+	return buf;
+}
+
 static void handle_wifi_scan_result(struct net_mgmt_event_callback *cb)
 {
 	const struct wifi_scan_result *entry = (const struct wifi_scan_result *)cb->info;
 	uint8_t mac_string_buf[sizeof("xx:xx:xx:xx:xx:xx")];
 	const struct shell *sh = context.sh;
-	uint8_t ssid_print[WIFI_SSID_MAX_LEN + 1];
+	char ssid_print[WIFI_SSID_TXT_MAX];
 
 	context.scan_result++;
 
@@ -364,8 +395,7 @@ static void handle_wifi_scan_result(struct net_mgmt_event_callback *cb)
 		   "(len)", "Chan (Band)", "RSSI", "Security", "BSSID", "MFP");
 	}
 
-	strncpy((char *)ssid_print, (const char *)entry->ssid, sizeof(ssid_print) - 1);
-	ssid_print[sizeof(ssid_print) - 1] = '\0';
+	wifi_ssid_txt(entry->ssid, entry->ssid_length, ssid_print);
 
 	PR("%-4d | %-32s %-5u | %-4u (%-6s) | %-4d | %-20s | %-17s | %-8s\n",
 	   (int)context.scan_result, ssid_print, entry->ssid_length, entry->channel,
@@ -568,7 +598,10 @@ static int __wifi_args_to_params(const struct shell *sh, size_t argc, char *argv
 			if (state->optopt != 0) {
 				PR_ERROR("Invalid option %c\n", state->optopt);
 			} else {
-				PR_ERROR("Invalid option %s\n", argv[state->optind - 1]);
+				/* The name, not a value after '='. */
+				const char *word = argv[state->optind - 1];
+
+				PR_ERROR("Invalid option %.*s\n", (int)strcspn(word, "="), word);
 			}
 			return -EINVAL;
 		}
@@ -686,10 +719,12 @@ static int cmd_wifi_status(const struct shell *sh, size_t argc, char *argv[])
 
 	if (status.state >= WIFI_STATE_ASSOCIATED) {
 		uint8_t mac_string_buf[sizeof("xx:xx:xx:xx:xx:xx")];
+		char ssid_print[WIFI_SSID_TXT_MAX];
 
 		PR("Interface Mode: %s\n", wifi_mode_txt(status.iface_mode));
 		PR("Link Mode: %s\n", wifi_link_mode_txt(status.link_mode));
-		PR("SSID: %.32s\n", status.ssid);
+		PR("SSID: %s\n", wifi_ssid_txt((const uint8_t *)status.ssid, status.ssid_len,
+						 ssid_print));
 		PR("BSSID: %s\n",
 		   net_sprint_ll_addr_buf((const uint8_t *)status.bssid, WIFI_MAC_ADDR_LEN,
 					  (char *)mac_string_buf, sizeof(mac_string_buf)));

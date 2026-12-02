@@ -134,6 +134,7 @@ static int settings_nvs_load(struct settings_store *cs,
 	char buf;
 	ssize_t rc1, rc2;
 	uint16_t name_id = NVS_NAMECNT_ID;
+	uint16_t stored_name_id = cf->last_name_id;
 
 #if CONFIG_SETTINGS_NVS_NAME_CACHE
 	uint16_t cached = 0;
@@ -170,8 +171,6 @@ static int settings_nvs_load(struct settings_store *cs,
 			 */
 			if (name_id == cf->last_name_id) {
 				cf->last_name_id--;
-				nvs_write(&cf->cf_nvs, NVS_NAMECNT_ID,
-					  &cf->last_name_id, sizeof(uint16_t));
 			}
 
 			continue;
@@ -188,8 +187,6 @@ static int settings_nvs_load(struct settings_store *cs,
 
 			if (name_id == cf->last_name_id) {
 				cf->last_name_id--;
-				nvs_write(&cf->cf_nvs, NVS_NAMECNT_ID,
-					  &cf->last_name_id, sizeof(uint16_t));
 			}
 
 			continue;
@@ -216,6 +213,12 @@ static int settings_nvs_load(struct settings_store *cs,
 		if (ret) {
 			break;
 		}
+	}
+
+	/* Store the largest ID in use once, if it was lowered. */
+	if (cf->last_name_id != stored_name_id) {
+		nvs_write(&cf->cf_nvs, NVS_NAMECNT_ID, &cf->last_name_id,
+			  sizeof(uint16_t));
 	}
 	return ret;
 }
@@ -386,6 +389,14 @@ int settings_nvs_backend_init(struct settings_nvs *cf)
 		      sizeof(last_name_id));
 	if (rc < 0) {
 		cf->last_name_id = NVS_NAMECNT_ID;
+	} else if ((rc != sizeof(last_name_id)) ||
+		   (last_name_id < NVS_NAMECNT_ID) ||
+		   (last_name_id >= NVS_NAMECNT_ID + NVS_NAME_ID_OFFSET)) {
+		/* Not a name ID: look for names in the whole range, which
+		 * never reaches the IDs of the values.
+		 */
+		LOG_ERR("Invalid largest name ID in use, all name IDs read");
+		cf->last_name_id = NVS_NAMECNT_ID + NVS_NAME_ID_OFFSET - 1;
 	} else {
 		cf->last_name_id = last_name_id;
 	}

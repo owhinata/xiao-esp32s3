@@ -126,6 +126,16 @@ void shell_console_unlock(struct shell_console *con)
 	(void)k_mutex_unlock(&con->lock);
 }
 
+uint32_t shell_console_terminal(const struct shell_console *con)
+{
+	return (uint32_t)atomic_get(&con->terminal);
+}
+
+void shell_console_terminal_changed(struct shell_console *con)
+{
+	(void)atomic_inc(&con->terminal);
+}
+
 void shell_console_vprintf(struct shell_console *con, const char *fmt, va_list args)
 {
 	char buf[FORMAT_BUF_SIZE];

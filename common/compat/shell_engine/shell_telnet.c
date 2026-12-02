@@ -63,7 +63,14 @@
  *   not a session's to the USB console (the default console), as in the
  *   Zephyr build (no shell log backend, printk() to the log);
  * - a command that still runs when its client goes keeps running, and its
- *   output goes to the next client, if one connects meanwhile.
+ *   output goes to the next client, if one connects meanwhile; what the
+ *   previous client sent after it is not run once the next client has come
+ *   (Zephyr's shell reads its input a byte at a time from the buffer that
+ *   the accept empties; the session here drops the rest of what it had
+ *   taken);
+ * - the console counts the clients that come and go
+ *   (shell_console_terminal()), so that a stream started from the session
+ *   stops when its client goes (common/compat/sensor_shell_stream.c).
  *
  * Different from Zephyr, and why:
  * - a send waits for room without holding the client: the session's own
@@ -402,6 +409,7 @@ static void telnet_end_client_connection(void)
 	(void)k_mutex_lock(&tn.conn_lock, K_FOREVER);
 	if (tn.client_fd >= 0) {
 		(void)zsock_close(tn.client_fd);
+		shell_console_terminal_changed(&telnet_console);
 	}
 	tn.client_fd = -1;
 	tn.broken = false;
@@ -471,6 +479,7 @@ static void telnet_accept(void)
 	tn.client_fd = sock;
 	tn.broken = false;
 	tn.generation = generation;
+	shell_console_terminal_changed(&telnet_console);
 	(void)k_mutex_unlock(&tn.conn_lock);
 }
 
@@ -667,21 +676,40 @@ static void session_write(const char *text)
 	shell_console_write(&telnet_console, text, strlen(text));
 }
 
-/* Zephyr's state_collect() with echo off, for one received character. */
-static void session_input(char c)
+/* Whether another client has come since the session took its input (while
+ * a command ran or a write waited).
+ */
+static bool session_client_changed(void)
+{
+	uint32_t generation;
+
+	(void)k_mutex_lock(&tn.rx_lock, K_FOREVER);
+	generation = tn.rx_generation;
+	(void)k_mutex_unlock(&tn.rx_lock);
+	return generation != tn.session_generation;
+}
+
+/* Zephyr's state_collect() with echo off, for one received character: false
+ * when another client has come by the end of its line (the line is not run
+ * then, and no prompt follows).
+ */
+static bool session_input(char c)
 {
 	if ((uint8_t)c > 127) {
-		return; /* CONFIG_SHELL_ASCII_FILTER */
+		return true; /* CONFIG_SHELL_ASCII_FILTER */
 	}
 	switch (tn.receive_state) {
 	case RECEIVE_DEFAULT:
 		if (process_nl(c)) {
 			session_write("\n");
-			if (tn.cmd_buff_len > 0) {
+			if (tn.cmd_buff_len > 0 && !session_client_changed()) {
 				tn.cmd_buff[tn.cmd_buff_len] = '\0';
 				(void)shell_engine_execute(tn.cmd_buff);
 			}
 			tn.cmd_buff_len = 0;
+			if (session_client_changed()) {
+				return false;
+			}
 			session_write(tn.prompt);
 			break;
 		}
@@ -701,6 +729,27 @@ static void session_input(char c)
 		/* The byte after "ESC [" is dropped with echo off. */
 		tn.receive_state = RECEIVE_DEFAULT;
 		break;
+	}
+	return true;
+}
+
+/* N bytes the session took from the input of the client of GENERATION.  The
+ * rest of them, after a line by the end of which another client has come,
+ * are the previous client's: dropped (the next input starts a new line).
+ */
+static void session_take(const char *buf, size_t n, uint32_t generation)
+{
+	if (generation != tn.session_generation) {
+		/* A new client: a new line. */
+		tn.session_generation = generation;
+		tn.cmd_buff_len = 0;
+		tn.last_nl = 0;
+		tn.receive_state = RECEIVE_DEFAULT;
+	}
+	for (size_t i = 0; i < n; i++) {
+		if (!session_input(buf[i])) {
+			break;
+		}
 	}
 }
 
@@ -730,16 +779,7 @@ static void session_main(void *p1, void *p2, void *p3)
 			if (n == 0) {
 				break;
 			}
-			if (generation != tn.session_generation) {
-				/* A new client: a new line. */
-				tn.session_generation = generation;
-				tn.cmd_buff_len = 0;
-				tn.last_nl = 0;
-				tn.receive_state = RECEIVE_DEFAULT;
-			}
-			for (size_t i = 0; i < n; i++) {
-				session_input(buf[i]);
-			}
+			session_take(buf, n, generation);
 		}
 		line_flush(true);
 	}

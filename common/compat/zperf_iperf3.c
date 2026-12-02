@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/zperf.h>
 #include <zephyr/sys/byteorder.h>
@@ -26,6 +27,8 @@
 
 #include "priorities.h"
 #include "zperf_iperf3.h"
+
+LOG_MODULE_REGISTER(net_zperf);
 
 /* How long the client waits for each message of the server on the control
  * connection.
@@ -880,8 +883,8 @@ struct srv_test {
 
 static struct {
 	/* Under srv_lock.  enabled: started by zperf_tcp_download() until the
-	 * thread has stopped it; stop: zperf_tcp_download_stop() asks the
-	 * thread to.  The sockets are opened by zperf_tcp_download() while the
+	 * thread has stopped it (cleared by the thread when the listening
+	 * socket fails); stop: zperf_tcp_download_stop() asks the thread to.  The sockets are opened by zperf_tcp_download() while the
 	 * thread waits and otherwise used and closed by the thread only.  buf:
 	 * taken by zperf_tcp_download(), returned by the thread when it stops
 	 * the server.
@@ -1265,6 +1268,19 @@ static void on_accept(void)
 	}
 }
 
+static void server_stop(void)
+{
+	if (srv.test.state != ST_IDLE && srv.test.state != ST_DONE && srv.ctrl_fd >= 0) {
+		(void)ctrl_send_state(ZPERF_IPERF3_SERVER_TERMINATE);
+	}
+	test_abort();
+	close_fd(&srv.listen_fd);
+	free(srv.buf);
+	srv.buf = NULL;
+	srv.cb = NULL;
+	srv.user_data = NULL;
+}
+
 /* The thread's turn after zsock_poll() on FDS (listening, control, data;
  * the descriptors as they were before the call).
  */
@@ -1275,9 +1291,13 @@ static void server_events(const struct zsock_pollfd *fds)
 	ev = fds[0].revents;
 	if (fds[0].fd >= 0 && fds[0].fd == srv.listen_fd && ev != 0) {
 		if (ev & (ZSOCK_POLLERR | ZSOCK_POLLNVAL)) {
-			/* Stop polling it, or the error comes back for ever. */
-			close_fd(&srv.listen_fd);
-			test_abort();
+			/* Nothing listens any more: stop the server, as
+			 * zperf_tcp_download_stop() would, so that the next
+			 * zperf_tcp_download() opens a new socket.
+			 */
+			LOG_ERR("iperf3 listening socket failed");
+			server_stop();
+			srv.enabled = false;
 			return;
 		}
 		on_accept();
@@ -1303,19 +1323,6 @@ static void server_events(const struct zsock_pollfd *fds)
 	}
 }
 
-static void server_stop(void)
-{
-	if (srv.test.state != ST_IDLE && srv.test.state != ST_DONE && srv.ctrl_fd >= 0) {
-		(void)ctrl_send_state(ZPERF_IPERF3_SERVER_TERMINATE);
-	}
-	test_abort();
-	close_fd(&srv.listen_fd);
-	free(srv.buf);
-	srv.buf = NULL;
-	srv.cb = NULL;
-	srv.user_data = NULL;
-}
-
 static void server_thread(void *p1, void *p2, void *p3)
 {
 	ARG_UNUSED(p1);
@@ -1330,11 +1337,18 @@ static void server_thread(void *p1, void *p2, void *p3)
 
 			k_mutex_lock(&srv_lock, K_FOREVER);
 			if (srv.stop || !srv.enabled) {
+				/* A stop of its own (the listening socket
+				 * failed) has no caller waiting.
+				 */
+				bool asked = srv.stop;
+
 				server_stop();
 				srv.enabled = false;
 				srv.stop = false;
 				k_mutex_unlock(&srv_lock);
-				k_sem_give(&srv_stopped);
+				if (asked) {
+					k_sem_give(&srv_stopped);
+				}
 				break;
 			}
 			fds[0] = (struct zsock_pollfd){.fd = srv.listen_fd, .events = ZSOCK_POLLIN};

@@ -2,7 +2,7 @@
 
 Most of `common/` is a copy of part of
 [rp2040-connect](https://github.com/owhinata/rp2040-connect) at commit
-`cc80c15`: the files of its `common/` directory that this firmware compiles or
+`52de108`: the files of its `common/` directory that this firmware compiles or
 includes, at the same relative paths.  That directory has one module per
 place: the Zephyr compatibility layer with the shell engine and Zephyr's
 command handling (`compat/`), the services (`services/<name>/`, with the
@@ -173,8 +173,8 @@ rest of each is dropped at link time or never expanded:
   of a blocking call (lwIP blocks in it), so a close from another thread
   waits for that call to end, as before; the descriptor's generation
   check (a call that a close overtook gets `EBADF`) applies.
-- `compat/wifi_credentials.c` has `wifi_credentials_get_by_ssid_personal()`
-  and `wifi_credentials_delete_all()`, which nothing calls.  It stores a
+- `compat/wifi_credentials.c` has `wifi_credentials_get_by_ssid_personal()`,
+  which nothing calls.  It stores a
   network as `struct wifi_credentials_personal` is in memory
   (`zephyr/net/wifi_credentials.h`, whose layout check is for Arm only):
   here `enum wifi_security_type` has 4 bytes instead of the Arm builds' 1,
@@ -182,6 +182,9 @@ rest of each is dropped at link time or never expanded:
   both, the other fields at the same offsets).  The keys
   (`wifi_cred/<n>`) and the store's format are rp2040-connect's; the bytes
   of an entry are not.
+- `compat/shell_engine/shell_console.c` counts the Telnet clients that come
+  and go (`shell_console_terminal()`) for rp2040-connect's sensor stream;
+  nothing here reads the count.
 - `services/wifi_profile/wifi_profile.c` moves an earlier format of
   rp2040-connect's stored network (the keys `app_kv/sys.wifi_profile` and
   `wifi_last/last`) to the credentials at the start; no store on this

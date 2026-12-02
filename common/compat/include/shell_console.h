@@ -59,6 +59,7 @@ struct shell_console {
 	 */
 	uint32_t other_lock_timeout_ms;
 	bool last_cr;                   /* the last byte written was '\r' */
+	atomic_t terminal;              /* shell_console_terminal() */
 	struct shell sh;                /* the session's backend */
 	struct sys_getopt_state getopt; /* the session's getopt state */
 };
@@ -107,6 +108,16 @@ void shell_console_set_other_lock_timeout(struct shell_console *con, uint32_t ms
  */
 bool shell_console_lock(struct shell_console *con, uint32_t timeout_ms);
 void shell_console_unlock(struct shell_console *con);
+
+/* The number of CON's terminal: one more each time
+ * shell_console_terminal_changed() says that a terminal came or went (the
+ * Telnet client connected, or its connection ended); 0 for a terminal that
+ * stays (the serial session's).  What a command left running on the session
+ * (a sensor stream) compares it with the number it saw, to stop when the
+ * terminal it was started from is gone.  From any thread.
+ */
+uint32_t shell_console_terminal(const struct shell_console *con);
+void shell_console_terminal_changed(struct shell_console *con);
 
 /* Formats into a buffer on the stack (a longer text: on the heap, or cut
  * when that fails) and writes it with shell_console_write().

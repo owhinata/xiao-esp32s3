@@ -158,16 +158,22 @@ static int exchange(int fd, struct time_offset_sample *sample)
 	}
 	deadline = k_uptime_get() + NTP_REPLY_WAIT_MS;
 	for (;;) {
-		ssize_t n = zsock_recv(fd, reply, sizeof(reply), ZSOCK_MSG_DONTWAIT);
+		struct sockaddr_in from = {0};
+		socklen_t from_len = sizeof(from);
+		ssize_t n = zsock_recvfrom(fd, reply, sizeof(reply), ZSOCK_MSG_DONTWAIT,
+					   (struct sockaddr *)&from, &from_len);
 
 		t4 = time_sync_mono_us();
 		if (n < 0 && errno != EAGAIN) {
 			return -errno;
 		}
-		if (n == sizeof(reply) && !memcmp(reply + 24, packet + 40, 8)) {
+		/* The reply comes from the server's address and port. */
+		if (n == sizeof(reply) && from.sin_addr.s_addr == server.sin_addr.s_addr &&
+		    from.sin_port == server.sin_port && !memcmp(reply + 24, packet + 40, 8)) {
 			break;
 		}
-		/* Anything else is a late reply to an earlier request. */
+		/* Anything else is a late reply to an earlier request or a
+		 * datagram from another sender. */
 		if (k_uptime_get() >= deadline) {
 			return -ETIMEDOUT;
 		}

@@ -98,12 +98,12 @@ static int dash_prefix = NO_PREFIX;
 #define RECARGSTRING "option `%s%s' requires an argument"
 #define AMBIG        "option `%s%.*s' is ambiguous"
 #define NOARG        "option `%s%.*s' doesn't allow an argument"
-#define ILLOPTSTRING "unrecognized option `%s%s'"
+#define ILLOPTSTRING "unrecognized option `%s%.*s'"
 #else
 #define RECARGSTRING "option requires an argument -- %s"
 #define AMBIG        "ambiguous option -- %.*s"
 #define NOARG        "option doesn't take an argument -- %.*s"
-#define ILLOPTSTRING "unknown option -- %s"
+#define ILLOPTSTRING "unknown option -- %.*s"
 #endif
 
 /*
@@ -300,7 +300,7 @@ static int parse_long_options(struct sys_getopt_state *state, char *const *nargv
 #ifdef GNU_COMPATIBLE
 				current_dash,
 #endif
-				current_argv);
+				(int)current_argv_len, current_argv);
 		}
 		state->optopt = 0;
 		return BADCH;

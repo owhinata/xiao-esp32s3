@@ -8,7 +8,8 @@
  * wifi_credentials_backend_settings.c (Zephyr v4.5.0 with the local patch
  * 0009 of zephyr/manifest/zephyr/patches.yml, which the Zephyr build uses:
  * an entry with a negative index or an SSID longer than WIFI_SSID_MAX_LEN
- * is skipped when the SSID cache is loaded) on the copy of Zephyr's
+ * is skipped when the SSID cache is loaded, and a failed read of an entry
+ * is not taken for a complete one) on the copy of Zephyr's
  * settings in common/compat (common/compat/subsys/settings, the same names
  * "wifi_cred/<index>" in the same store as the Zephyr build), with these
  * changes only:
@@ -60,10 +61,10 @@ static int zephyr_settings_backend_load_val_cb(const char *key, size_t len,
 		return -EINVAL;
 	}
 
-	size_t length_read = read_cb(cb_arg, arg->buf, arg->buf_len);
+	ssize_t length_read = read_cb(cb_arg, arg->buf, arg->buf_len);
 
 	/* value validation */
-	if (length_read < len) {
+	if (length_read < 0 || (size_t)length_read < len) {
 		LOG_ERR("Settings error: entry incomplete");
 		return -ENODATA;
 	}
@@ -103,10 +104,10 @@ static int zephyr_settings_backend_load_key_cb(const char *key, size_t len,
 	}
 
 	uint8_t buf[ENTRY_MAX_LEN] __aligned(8);
-	size_t length_read = read_cb(cb_arg, buf, ARRAY_SIZE(buf));
+	ssize_t length_read = read_cb(cb_arg, buf, ARRAY_SIZE(buf));
 
 	/* value validation */
-	if (length_read < len) {
+	if (length_read < 0 || (size_t)length_read < len) {
 		LOG_ERR("Settings error: entry incomplete");
 		return -ENODATA;
 	}

@@ -4,12 +4,18 @@
  * whole store (kv_store_wipe()).  The word "confirm" is required, so that a
  * mistyped "kv" line does not erase the calibration and the Wi-Fi
  * credentials.  The keys of the firmware (kv_store_key_allowed()) are
- * refused.
+ * refused.  With the stored Wi-Fi credentials (CONFIG_WIFI_CREDENTIALS),
+ * the wipe also empties their SSID cache (wifi_credentials_delete_all():
+ * on the erased store each delete finds nothing to write and uncaches the
+ * entry), which otherwise keeps the erased networks until a restart.
  */
 #include <errno.h>
 #include <string.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/util.h>
+#ifdef CONFIG_WIFI_CREDENTIALS
+#include <zephyr/net/wifi_credentials.h>
+#endif
 #include "kv_store.h"
 
 static int cmd_set(const struct shell *sh, size_t argc, char **argv)
@@ -109,6 +115,11 @@ static int cmd_wipe(const struct shell *sh, size_t argc, char **argv)
 		return -EINVAL;
 	}
 	ret = kv_store_wipe();
+#ifdef CONFIG_WIFI_CREDENTIALS
+	if (ret == 0) {
+		ret = wifi_credentials_delete_all();
+	}
+#endif
 	if (ret) {
 		shell_error(sh, "KV wipe failed: %d", ret);
 	} else {

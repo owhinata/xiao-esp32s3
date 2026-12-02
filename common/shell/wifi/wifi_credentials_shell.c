@@ -8,6 +8,7 @@
 #define _POSIX_C_SOURCE 200809L /* For strnlen() */
 
 #include <zephyr/kernel.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <zephyr/shell/shell.h>
@@ -31,23 +32,56 @@ LOG_MODULE_REGISTER(wifi_credentials_shell, CONFIG_WIFI_CREDENTIALS_LOG_LEVEL);
 #define MAX_BANDS_STR_LEN 64
 #define MACSTR "%02hhx:%02hhx:%02hhx:%02hhx:%02hhx:%02hhx"
 
+/* An SSID as text: printable ASCII as it is, '\\' and every other byte as
+ * \xNN, so that the SSID of a network in range cannot put control
+ * characters on the terminal.  At most WIFI_SSID_MAX_LEN bytes of SSID;
+ * BUF holds WIFI_SSID_TXT_MAX bytes.
+ */
+#define WIFI_SSID_TXT_MAX (WIFI_SSID_MAX_LEN * 4 + 1)
+
+static const char *wifi_ssid_txt(const uint8_t *ssid, size_t len, char *buf)
+{
+	static const char hex[] = "0123456789abcdef";
+	size_t n = 0;
+
+	len = MIN(len, WIFI_SSID_MAX_LEN);
+	for (size_t i = 0; i < len; i++) {
+		uint8_t c = ssid[i];
+
+		if (c >= 0x20 && c <= 0x7e && c != '\\') {
+			buf[n++] = (char)c;
+		} else {
+			buf[n++] = '\\';
+			buf[n++] = 'x';
+			buf[n++] = hex[c >> 4];
+			buf[n++] = hex[c & 0xf];
+		}
+	}
+	buf[n] = '\0';
+
+	return buf;
+}
+
 static void print_network_info(void *cb_arg, const char *ssid, size_t ssid_len)
 {
 	int ret = 0;
 	struct wifi_credentials_personal creds = {0};
 	const struct shell *sh = (const struct shell *)cb_arg;
+	char ssid_print[WIFI_SSID_TXT_MAX];
+
+	wifi_ssid_txt((const uint8_t *)ssid, ssid_len, ssid_print);
 
 	ret = wifi_credentials_get_by_ssid_personal_struct(ssid, ssid_len, &creds);
 	if (ret) {
 		shell_error(sh,
-			    "An error occurred when trying to load credentials for network \"%.*s\""
+			    "An error occurred when trying to load credentials for network \"%s\""
 			    ". err: %d",
-			    (int)ssid_len, ssid, ret);
+			    ssid_print, ret);
 		return;
 	}
 
 	shell_fprintf(sh, SHELL_VT100_COLOR_DEFAULT,
-		      "  network ssid: \"%.*s\", ssid_len: %d, type: %s", (int)ssid_len, ssid,
+		      "  network ssid: \"%s\", ssid_len: %d, type: %s", ssid_print,
 		      ssid_len, wifi_security_txt(creds.header.type));
 
 	if (creds.header.type == WIFI_SECURITY_TYPE_PSK ||
@@ -142,6 +176,7 @@ static int cmd_add_network(const struct shell *sh, size_t argc, char *argv[])
 	size_t offset = 0;
 	long channel;
 	long mfp = WIFI_MFP_OPTIONAL;
+	long timeout;
 	int ret;
 
 	while ((opt = sys_getopt_long(argc, argv, "s:p:k:w:b:c:m:t:a:K:h",
@@ -256,23 +291,39 @@ static int cmd_add_network(const struct shell *sh, size_t argc, char *argv[])
 			}
 			creds.header.flags |= WIFI_CREDENTIALS_FLAG_BSSID;
 			break;
-		case 'a':
-			creds.header.aid_length = strlen(state->optarg);
-			if (creds.header.aid_length > WIFI_ENT_IDENTITY_MAX_LEN) {
-				shell_warn(sh, "anon_id too long (max %d characters)\n",
-					   WIFI_ENT_IDENTITY_MAX_LEN);
+		case 't':
+			errno = 0;
+			timeout = strtol(state->optarg, &endptr, 10);
+			if (endptr == state->optarg || *endptr != '\0' || errno == ERANGE ||
+			    timeout < 0 || timeout > INT32_MAX) {
+				shell_error(sh, "Invalid timeout: %s\n", state->optarg);
 				return -EINVAL;
 			}
+			creds.header.timeout = timeout;
+			break;
+		case 'a':
+			/* The stored entry's array, not the Wi-Fi management
+			 * API's limit (WIFI_ENT_IDENTITY_MAX_LEN).
+			 */
+			if (strlen(state->optarg) > sizeof(creds.header.anon_id)) {
+				shell_warn(sh, "anon_id too long (max %d characters)\n",
+					   (int)sizeof(creds.header.anon_id));
+				return -EINVAL;
+			}
+			creds.header.aid_length = strlen(state->optarg);
 			memcpy(creds.header.anon_id, state->optarg, creds.header.aid_length);
 			creds.header.flags |= WIFI_CREDENTIALS_FLAG_ANONYMOUS_IDENTITY;
 			break;
 		case 'K':
-			creds.header.key_passwd_length = strlen(state->optarg);
-			if (creds.header.key_passwd_length > WIFI_ENT_PSWD_MAX_LEN) {
+			/* The stored entry's array, not the Wi-Fi management
+			 * API's limit (WIFI_ENT_PSWD_MAX_LEN).
+			 */
+			if (strlen(state->optarg) > sizeof(creds.header.key_passwd)) {
 				shell_warn(sh, "key_passwd too long (max %d characters)\n",
-					   WIFI_ENT_PSWD_MAX_LEN);
+					   (int)sizeof(creds.header.key_passwd));
 				return -EINVAL;
 			}
+			creds.header.key_passwd_length = strlen(state->optarg);
 			memcpy(creds.header.key_passwd, state->optarg,
 			       creds.header.key_passwd_length);
 			creds.header.flags |= WIFI_CREDENTIALS_FLAG_KEY_PASSWORD;
@@ -281,7 +332,17 @@ static int cmd_add_network(const struct shell *sh, size_t argc, char *argv[])
 			shell_help(sh);
 			return -ENOEXEC;
 		default:
-			shell_error(sh, "Invalid option %c\n", state->optopt);
+			/* optopt is 0 for an unknown long option: its name, not a
+			 * value after '='.
+			 */
+			if (state->optopt != 0) {
+				shell_error(sh, "Invalid option %c\n", state->optopt);
+			} else {
+				const char *word = argv[state->optind - 1];
+
+				shell_error(sh, "Invalid option %.*s\n", (int)strcspn(word, "="),
+					    word);
+			}
 			return -EINVAL;
 		}
 	}
@@ -329,6 +390,8 @@ static int cmd_add_network(const struct shell *sh, size_t argc, char *argv[])
 
 static int cmd_delete_network(const struct shell *sh, size_t argc, char *argv[])
 {
+	char ssid_print[WIFI_SSID_TXT_MAX];
+
 	if (argc != 2) {
 		shell_print(sh, "Usage: wifi cred delete \"network name\"");
 		return -EINVAL;
@@ -339,7 +402,9 @@ static int cmd_delete_network(const struct shell *sh, size_t argc, char *argv[])
 		return -EINVAL;
 	}
 
-	shell_print(sh, "\tDeleting network ssid: \"%s\", ssid_len: %d", argv[1], strlen(argv[1]));
+	wifi_ssid_txt((const uint8_t *)argv[1], strlen(argv[1]), ssid_print);
+	shell_print(sh, "\tDeleting network ssid: \"%s\", ssid_len: %d", ssid_print,
+		    strlen(argv[1]));
 
 #ifdef CONFIG_WIFI_SHELL_RUNTIME_CERTIFICATES
 	/* Clear the certificates */
@@ -349,7 +414,7 @@ static int cmd_delete_network(const struct shell *sh, size_t argc, char *argv[])
 	int ret = wifi_credentials_delete_by_ssid(argv[1], strlen(argv[1]));
 
 	if (ret == -ENOENT) {
-		shell_error(sh, "No matching network with SSID: \"%s\" found", argv[1]);
+		shell_error(sh, "No matching network with SSID: \"%s\" found", ssid_print);
 	} else if (ret != 0) {
 		shell_error(sh, "Failed to delete network credentials, err: %d", ret);
 	}
