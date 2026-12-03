@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The parts of the RAM log (log_ram.c) that need no lock and no clock: the
  * retained ring buffer, the time stamp and line prefix, and the rate-limit
  * decision.  The caller holds the lock.  Kept apart so the host tests

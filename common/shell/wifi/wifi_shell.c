@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The "wifi" command of the Zephyr build (Zephyr v4.5.0 with the Zephyr
- * build's local patches 0013 and 0015 of wifi_shell.c) for the ports
+ * build's local patches 0013, 0015 and 0023 of wifi_shell.c) for the ports
  * without Zephyr's network shell: the part of subsys/net/l2/wifi/wifi_shell.c
  * that the NINA-W102 driver (common/drivers/nina/nina_wifi.c through its
  * Zephyr binding, common/drivers/nina/port/zephyr/nina_net.c) can serve,
@@ -551,7 +551,6 @@ static int __wifi_args_to_params(const struct shell *sh, size_t argc, char *argv
 		{"key-mgmt", sys_getopt_required_argument, 0, 'k'},
 		{"help", sys_getopt_no_argument, 0, 'h'},
 		{0, 0, 0, 0}};
-	bool secure_connection = false;
 	int ret = 0;
 	long val;
 
@@ -582,9 +581,6 @@ static int __wifi_args_to_params(const struct shell *sh, size_t argc, char *argv
 				return -EINVAL;
 			}
 			params->security = val;
-			if (params->security) {
-				secure_connection = true;
-			}
 			break;
 		case 'p':
 			params->psk = (const uint8_t *)state->optarg;
@@ -607,7 +603,7 @@ static int __wifi_args_to_params(const struct shell *sh, size_t argc, char *argv
 		}
 	}
 
-	if (params->psk && !secure_connection) {
+	if (params->psk && params->security == WIFI_SECURITY_TYPE_NONE) {
 		PR_WARNING("Passphrase provided without security configuration\n");
 	}
 

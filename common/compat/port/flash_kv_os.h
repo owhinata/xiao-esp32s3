@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The OS's part of the key-value area (flash_kv.h): five functions that
  * each build implements on its flash.  On the RP2040 the NuttX and
  * FreeRTOS builds share them (common/chip/rp2040/rp2040_flash_kv.c), on

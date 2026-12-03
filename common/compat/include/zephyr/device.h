@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The part of Zephyr's device model (<zephyr/device.h>) that the ported
  * driver and its callers use: struct device with its name, config, API and
  * data, device_is_ready(), the run-once initialization, and getting a

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* Thread priorities and stack sizes of the port, from the Zephyr build
  * (zephyr/app/usb-console and the Zephyr subsystems it enables): each
  * thread's Zephyr priority p as the OS's APP_PRIO_FROM_ZEPHYR(p), and its
@@ -111,12 +111,13 @@
 #endif
 
 /* "RTIO WQ 0": subsys/rtio/rtio_workq.c, CONFIG_RTIO_WORKQ_THREADS_POOL_PRIO
- * 0, _STACK_SIZE 1024.  Runs the LSM6DSO's single RTIO reads
- * (lsm6dso_rtio.c).
+ * 0, _STACK_SIZE 1280 (the Zephyr build's prj.conf; Zephyr's default of
+ * 1024 leaves too little under the I2C controller's reset and its log
+ * lines).  Runs the LSM6DSO's single RTIO reads (lsm6dso_rtio.c).
  */
 
 #define APP_PRIO_RTIO_WQ            APP_PRIO_FROM_ZEPHYR(0)
-#define APP_STACK_RTIO_WQ           1024
+#define APP_STACK_RTIO_WQ           1280
 
 /* "net_mgmt": the network event thread (subsys/net/ip/net_mgmt.c,
  * CONFIG_NET_MGMT_EVENT_THREAD, priority -1 (cooperative),

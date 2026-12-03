@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The logging macros of the port: LOG_MODULE_REGISTER(), LOG_ERR(),
  * LOG_WRN(), LOG_INF(), LOG_DBG() and the *_RATELIMIT() forms, used the way
  * Zephyr's <zephyr/logging/log.h> is used by zephyr/app/usb-console, so its
@@ -49,6 +49,7 @@
 
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* Zephyr's levels (zephyr/logging/log_core.h). */

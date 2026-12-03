@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The atomic operations of Zephyr's <zephyr/sys/atomic.h> that the ported
  * code uses, with Zephyr's types and return values.  The Cortex-M0+ has no
  * exclusive loads and stores; Zephyr's ARMv6-M build implements these
@@ -40,64 +40,62 @@ static struct k_spinlock z_atomic_lock __attribute__((unused));
 
 static inline atomic_val_t atomic_get(const atomic_t *target)
 {
-  return *(const volatile atomic_t *)target;
+	return *(const volatile atomic_t *)target;
 }
 
 /* Each returns the previous value, as Zephyr's. */
 
 static inline atomic_val_t atomic_set(atomic_t *target, atomic_val_t value)
 {
-  k_spinlock_key_t key = k_spin_lock(&z_atomic_lock);
-  atomic_val_t old = *target;
+	k_spinlock_key_t key = k_spin_lock(&z_atomic_lock);
+	atomic_val_t old = *target;
 
-  *target = value;
-  k_spin_unlock(&z_atomic_lock, key);
-  return old;
+	*target = value;
+	k_spin_unlock(&z_atomic_lock, key);
+	return old;
 }
 
 static inline atomic_val_t atomic_clear(atomic_t *target)
 {
-  return atomic_set(target, 0);
+	return atomic_set(target, 0);
 }
 
-static inline bool atomic_cas(atomic_t *target, atomic_val_t old_value,
-                              atomic_val_t new_value)
+static inline bool atomic_cas(atomic_t *target, atomic_val_t old_value, atomic_val_t new_value)
 {
-  k_spinlock_key_t key = k_spin_lock(&z_atomic_lock);
-  bool ret = *target == old_value;
+	k_spinlock_key_t key = k_spin_lock(&z_atomic_lock);
+	bool ret = *target == old_value;
 
-  if (ret)
-    {
-      *target = new_value;
-    }
+	if (ret) {
+		*target = new_value;
+	}
 
-  k_spin_unlock(&z_atomic_lock, key);
-  return ret;
+	k_spin_unlock(&z_atomic_lock, key);
+	return ret;
 }
 
 static inline atomic_val_t atomic_add(atomic_t *target, atomic_val_t value)
 {
-  k_spinlock_key_t key = k_spin_lock(&z_atomic_lock);
-  atomic_val_t old = *target;
+	k_spinlock_key_t key = k_spin_lock(&z_atomic_lock);
+	atomic_val_t old = *target;
 
-  *target = old + value;
-  k_spin_unlock(&z_atomic_lock, key);
-  return old;
+	*target = old + value;
+	k_spin_unlock(&z_atomic_lock, key);
+	return old;
 }
 
 static inline atomic_val_t atomic_inc(atomic_t *target)
 {
-  return atomic_add(target, 1);
+	return atomic_add(target, 1);
 }
 
 static inline atomic_val_t atomic_or(atomic_t *target, atomic_val_t value)
 {
-  k_spinlock_key_t key = k_spin_lock(&z_atomic_lock);
-  atomic_val_t old = *target;
+	k_spinlock_key_t key = k_spin_lock(&z_atomic_lock);
+	atomic_val_t old = *target;
 
-  *target = old | value;
-  k_spin_unlock(&z_atomic_lock, key);
-  return old;
+	*target = old | value;
+	k_spin_unlock(&z_atomic_lock, key);
+	return old;
 }
 
 #endif /* COMMON_COMPAT_INCLUDE_ZEPHYR_SYS_ATOMIC_H */

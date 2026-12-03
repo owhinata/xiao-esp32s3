@@ -1,9 +1,16 @@
-/* SPDX-License-Identifier: MIT */
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 /* A minimal iperf3 for the port's "zperf" command (zperf_iperf3.h,
  * <zephyr/net/zperf.h>): JSON, the TCP client and the TCP server.  Part of
  * the small Zephyr compatibility layer of the port, its OS-independent part
  * (common/compat); built by the FreeRTOS build only
  * (common/compat/port/pico_sdk/zperf.cmake).
+ *
+ * Derived from Zephyr v4.5.0's subsys/net/lib/zperf/zperf_iperf3*.c.
  *
  * The buffers are taken from malloc() only while they are in use: the
  * client's for one upload, the server's from zperf_tcp_download() until the

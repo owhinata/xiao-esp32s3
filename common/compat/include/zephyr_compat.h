@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The start of the Zephyr compatibility layer (common/compat), for
  * the board's bring-up and the init task, which do not include the layer's
  * Zephyr headers (they take over some of the OS's names, see

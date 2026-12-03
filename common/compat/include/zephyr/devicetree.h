@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The devicetree nodes of the Zephyr build that the ported code names
  * (zephyr/build/usb-console/zephyr/zephyr.dts), as the devices of
  * <zephyr/device.h>: DT_NODELABEL(label) and DT_BUS(node) for use in

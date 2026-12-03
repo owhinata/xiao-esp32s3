@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The part of Zephyr's kernel API (<zephyr/kernel.h>, Zephyr v4.5.0) that
  * the LSM6DSO's FIFO stream (lsm6dso_os_impl.h, lsm6dso_os.c), the RTIO
  * part of the compatibility layer and the IMU service use, with Zephyr's

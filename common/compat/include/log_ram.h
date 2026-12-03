@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The RAM log: LOG_RAM_SIZE bytes (the OS's, app_log_os.h) kept across a
  * reset (the ring of log_ring.h, in
  * RAM that the startup code leaves alone), filled by the LOG_* macros
@@ -52,6 +52,13 @@ void log_ram_store(const char *data, size_t length);
 
 size_t log_ram_piece(uint64_t *position, bool *first, char *piece,
                      size_t max);
+
+/* The position (as log_ram_piece() counts it) after the last byte stored
+ * so far: "dmesg" prints up to the end at its start, not what is logged
+ * while it prints.  Interrupts are disabled while reading it.
+ */
+
+uint64_t log_ram_end(void);
 
 #ifdef __cplusplus
 }

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 #ifndef COMMON_SERVICES_TIME_SYNC_INCLUDE_TIME_SYNC_H
 #define COMMON_SERVICES_TIME_SYNC_INCLUDE_TIME_SYNC_H
 

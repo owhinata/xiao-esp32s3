@@ -203,19 +203,20 @@ static void prompt_and_line(struct cli *cli)
 
 /* Editing (shell_ops.c) ----------------------------------------------------*/
 
-/* data_insert() */
-static void data_insert(struct cli *cli, const char *text, size_t len)
+/* data_insert(): false, and the line unchanged, when the text does not fit. */
+static bool data_insert(struct cli *cli, const char *text, size_t len)
 {
 	size_t after = cli->len - cli->pos;
 	char *at = &cli->line[cli->pos];
 
 	if (cli->len + len > CLI_LINE_MAX) {
-		return;
+		return false;
 	}
 	memmove(at + len, at, after + 1);
 	memcpy(at, text, len);
 	cli->len += len;
 	reprint_from_cursor(cli, after, false);
+	return true;
 }
 
 /* z_shell_op_char_insert(), char_replace() */
@@ -465,9 +466,12 @@ __attribute__((noinline)) static void tab(struct cli *cli)
 	}
 
 	if (count == 1) {
-		/* autocomplete(): the rest of the name, then a space. */
-		if (common > word_len) {
-			data_insert(cli, first + word_len, common - word_len);
+		/* autocomplete(): the rest of the name, then a space; neither
+		 * when the rest does not fit in the line.
+		 */
+		if (common > word_len && !data_insert(cli, first + word_len, common - word_len)) {
+			comp->end(state);
+			return;
 		}
 		if (isspace((unsigned char)cli->line[cli->pos]) == 0) {
 			data_insert(cli, " ", 1);

@@ -2,7 +2,7 @@
 
 Most of `common/` is a copy of part of
 [rp2040-connect](https://github.com/owhinata/rp2040-connect) at commit
-`52de108`: the files of its `common/` directory that this firmware compiles or
+`510d79a`: the files of its `common/` directory that this firmware compiles or
 includes, at the same relative paths.  That directory has one module per
 place: the Zephyr compatibility layer with the shell engine and Zephyr's
 command handling (`compat/`), the services (`services/<name>/`, with the
@@ -66,82 +66,44 @@ All 142 files are byte-identical to the original, except the ones below:
 | `compat/include/flash_kv.h` | The key-value area is this board's `settings` partition (`partitions.csv`): `FLASH_KV_FLASH_SIZE` 8 MiB, `FLASH_KV_OFFSET` 0x9000, `FLASH_KV_SIZE` 0x7000 (seven sectors) instead of the last 8 KiB of the RP2040's 16 MiB flash, and the `#error` checks what this layout needs (whole 4 KiB sectors, at least two, below the application at 0x10000) instead of "the last two sectors". The first lines of the header comment and the comment on the page and sector size (which named the RP2040 board's flash chip) say the same. The build checks the constants against the partition table (`common/compat/port/esp32s3/flash_kv_os.c`). The on-flash format (NVS, write block 1, 4 KiB sectors) is unchanged. |
 | `compat/zephyr_flash_kv.c` | The flash controller's device name is `flash-controller@60002000` (SPI1 of the ESP32-S3, as Zephyr's devicetree for this chip names it) instead of the RP2040's `flash-controller@18000000`. A string only; the comments still describe the Zephyr build of rp2040-connect, whose format the store keeps. |
 
-By licence, as each file's `SPDX-License-Identifier` line says (paths
-relative to `common/`; headers without a directory are in
-`compat/include/`):
+By licence, as each file's `SPDX-License-Identifier` line says.
+rp2040-connect's rule is that the code written there is MIT (Copyright (c)
+2025 KatsumiOuwa) and that a file copied or derived from an upstream keeps
+that upstream's licence and copyright lines.  Every copied file that is not
+named below is MIT (paths relative to `common/`):
 
-- **MIT** (rp2040-connect's own; Copyright (c) 2025 KatsumiOuwa): the shell
-  engine with its Telnet shell (`compat/shell_engine/` except
-  `shell_argv.c`), the generic kernel part and its ThreadX primitives
-  (`compat/kernel_generic/`, `compat/port/threadx/`), the boundary headers
-  and the prelude (`compat/port/*.h` except `cpu_load.h` and
-  `flash_kv_os.h`, `compat/port/generic/`), the generic kernel commands
-  with their boundary and `ps_interval.h` (`shell/kernel/kernel_shell.c`,
-  `shell/kernel/port/kernel_shell_os.h`,
-  `shell/kernel/include/ps_interval.h`), `shell/dmesg/dmesg_shell.c`,
-  `shell/net/ifconfig_shell.c`, the port's minimal iperf3 of "zperf"
-  (`compat/zperf_iperf3.c`, `zephyr/net/zperf.h`,
-  `internal/zperf_iperf3.h`), the store's flash device and its
-  `kv_store_wipe()` (`compat/zephyr_flash_kv.c`,
-  `services/kv/port/generic/kv_store_wipe.c`, `zephyr_kv_config.h`,
-  `zephyr/drivers/flash.h`, `zephyr/storage/flash_map.h`, `zephyr/sys/crc.h`,
-  `zephyr/types.h`), the Wi-Fi profile's OS part
-  (`services/wifi_profile/port/generic/wifi_profile_os.h`), the headers
-  that the copy of Zephyr's `wifi_credentials_shell.c` includes for nothing
-  but the log macros (`zephyr/init.h`, `zephyr/net/net_event.h`,
-  `zephyr/net/net_l2.h`, `zephyr/net/ethernet.h`), the POSIX network headers
-  newlib lacks and `inet_pton()`/`inet_ntop()` (`compat/libc_net/`), the
-  network interface and the socket layer's headers of its own
-  (`compat/net_offload/zephyr_net_if.c`,
-  `compat/net_offload/include/zephyr/net/net_if.h`, `net_ip.h`,
-  `socket.h`), and the headers `shell_console.h`, `shell_engine.h`,
-  `shell_serial.h`, `shell_telnet.h`, `zephyr_compat_os.h`,
-  `zephyr_heap.h`, `zephyr/logging/log.h`, `zephyr/toolchain.h`,
-  `internal/cli.h`, `internal/shell_argv.h`,
-  `internal/zephyr_os_internal.h`.
-- **Apache-2.0** (derived from Zephyr): Zephyr's command handling
-  (`compat/shell_cmd/zshell.c`, `compat/shell_cmd/subcmd.c`, `subcmd.h`),
-  `compat/shell_engine/shell_argv.c`, `compat/port/cpu_load.h`,
-  `compat/log/log_ram.c`, `compat/log/log_ring.c`, `internal/log_ring.h`,
-  `compat/lib/utils/getopt/getopt_common.h`, the `wifi` command and the
-  network management layer under it (`shell/wifi/wifi_shell.c`,
-  `compat/zephyr_wifi_mgmt.c`, `compat/zephyr_wifi_utils.c`,
-  `compat/zephyr_net_mgmt.c`, `zephyr/net/net_mgmt.h`,
-  `zephyr/net/wifi_mgmt.h`, `zephyr/net/wifi_utils.h`), Zephyr's socket
-  layer (`compat/net_offload/subsys/net/lib/sockets/sockets.c`,
-  `socket_offload.c`, `getaddrinfo.c`,
-  `compat/net_offload/lib/os/zvfs/zvfs_fdtable.c`, `zvfs_poll.c`,
-  `compat/net_offload/include/zephyr/net/socket_offload.h`,
-  `compat/net_offload/include/zephyr/sys/fdtable.h`), Zephyr's settings,
-  NVS and CRC-8 (`compat/subsys/settings/src/settings.c`,
-  `settings_store.c`, `settings_init.c`, `settings_nvs.c`,
-  `settings_priv.h`, `compat/subsys/settings/include/settings/settings_nvs.h`,
-  `settings_file.h`, `compat/subsys/kvss/nvs/nvs.c`, `nvs_priv.h`,
-  `compat/subsys/crc/crc8_sw.c`, `zephyr/settings/settings.h`,
-  `zephyr/kvss/nvs.h`), the key-value store and `kv`
-  (`services/kv/kv_store.c`, `services/kv/include/kv_store.h`,
-  `shell/kv/kv_shell.c`, `flash_kv.h`, `compat/port/flash_kv_os.h`,
-  `compat/lib/utils/hex.c`), Zephyr's Wi-Fi credentials with their settings
-  backend and `wifi cred` (`compat/wifi_credentials.c`,
+- **Apache-2.0** (copied or derived from Zephyr): Zephyr's command
+  handling and argument splitting (`compat/shell_cmd/zshell.c`,
+  `compat/shell_engine/shell_argv.c`,
+  `compat/include/zephyr/shell/shell.h`,
+  `compat/lib/utils/getopt/getopt_common.h`), `compat/lib/utils/hex.c`,
+  the `wifi` command and the Wi-Fi management under it
+  (`shell/wifi/wifi_shell.c`, `compat/zephyr_wifi_mgmt.c`,
+  `compat/zephyr_wifi_utils.c`, `compat/include/zephyr/net/net_mgmt.h`,
+  `wifi_mgmt.h`), Zephyr's Wi-Fi credentials with their settings backend
+  and `wifi cred` (`compat/wifi_credentials.c`,
   `compat/wifi_credentials_backend_settings.c`,
-  `internal/wifi_credentials_internal.h`, `zephyr/net/wifi_credentials.h`,
-  `shell/wifi/wifi_credentials_shell.c`), the Wi-Fi profile
-  (`services/wifi_profile/wifi_profile.c`,
-  `services/wifi_profile/include/wifi_profile.h`), the "zperf" command
-  (`shell/zperf/zperf_shell.c`, the TCP part of Zephyr's `zperf_shell.c`),
-  the time synchronization and "ntp" (`services/time_sync/time_sync.c`,
-  `services/time_sync/include/time_sync.h`,
-  `services/time_sync/internal/time_offset.c`, `time_offset.h`,
-  `shell/ntp/ntp_shell.c`), and the headers `app_log.h`, `log_ram.h`,
-  `priorities.h`, `zephyr_compat.h` and `zephyr/` (`device.h`,
-  `devicetree.h`, `drivers/hwinfo.h`, `kernel.h`, `shell/shell.h`,
-  `spinlock.h`, `sys/atomic.h`, `sys/byteorder.h`,
-  `sys/iterable_sections.h`, `sys/list_gen.h`, `sys/printk.h`,
-  `sys/slist.h`, `sys/sys_getopt.h`, `sys/util.h`).
+  `compat/internal/wifi_credentials_internal.h`,
+  `compat/include/zephyr/net/wifi_credentials.h`,
+  `shell/wifi/wifi_credentials_shell.c`), Zephyr's socket layer
+  (everything under `compat/net_offload/subsys/` and
+  `compat/net_offload/lib/`, `compat/net_offload/include/zephyr/net/socket_offload.h`,
+  `compat/net_offload/include/zephyr/sys/fdtable.h`), Zephyr's settings,
+  NVS and CRC-8 (everything under `compat/subsys/settings/`,
+  `compat/subsys/kvss/` and `compat/subsys/crc/`,
+  `compat/include/zephyr/settings/settings.h`,
+  `compat/include/zephyr/kvss/nvs.h`), "zperf" with its iperf3
+  (`shell/zperf/zperf_shell.c`, `compat/zperf_iperf3.c`), and the headers
+  `compat/include/zephyr/sys/list_gen.h`, `slist.h`, `sys_getopt.h` and
+  `util.h`.
 - **BSD-3-Clause** (through Zephyr, from NetBSD and OpenBSD):
   `compat/lib/utils/getopt/getopt.c`, `getopt_long.c`,
   `compat/subsys/portability/posix/c_lib_ext/fnmatch.c`,
   `compat/include/zephyr/posix/fnmatch.h`.
+
+rp2040-connect keeps the licence texts in `LICENSES/`; here the text of
+Apache-2.0 is in the root `LICENSE`, and that of the BSD licence in the
+files that carry it.
 
 Some of the copied files are compiled or included for a part only, and the
 rest of each is dropped at link time or never expanded:

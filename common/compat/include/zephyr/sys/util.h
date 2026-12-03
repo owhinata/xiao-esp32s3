@@ -11,50 +11,48 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>  /* as Zephyr's sys/util.h, which its sources rely on */
+#include <string.h> /* as Zephyr's sys/util.h, which its sources rely on */
 
 #ifndef BIT
-#  define BIT(n)              (1UL << (n))
+#define BIT(n) (1UL << (n))
 #endif
 
 #ifndef BIT_MASK
-#  define BIT_MASK(n)         (BIT(n) - 1UL)
+#define BIT_MASK(n) (BIT(n) - 1UL)
 #endif
 
 #ifndef ARRAY_SIZE
-#  define ARRAY_SIZE(array)   (sizeof(array) / sizeof((array)[0]))
+#define ARRAY_SIZE(array) (sizeof(array) / sizeof((array)[0]))
 #endif
 
 /* <sys/param.h> of NuttX defines MIN and MAX the same way. */
 
 #ifndef MIN
-#  define MIN(a, b)           (((a) < (b)) ? (a) : (b))
+#define MIN(a, b) (((a) < (b)) ? (a) : (b))
 #endif
 
 #ifndef MAX
-#  define MAX(a, b)           (((a) > (b)) ? (a) : (b))
+#define MAX(a, b) (((a) > (b)) ? (a) : (b))
 #endif
 
 #ifndef CLAMP
-#  define CLAMP(val, low, high) \
-  (((val) <= (low)) ? (low) : MIN(val, high))
+#define CLAMP(val, low, high) (((val) <= (low)) ? (low) : MIN(val, high))
 #endif
 
 #ifndef ARG_UNUSED
-#  define ARG_UNUSED(x)       (void)(x)
+#define ARG_UNUSED(x) (void)(x)
 #endif
 
 #ifndef CONTAINER_OF
-#  define CONTAINER_OF(ptr, type, field) \
-  ((type *)(((char *)(ptr)) - offsetof(type, field)))
+#define CONTAINER_OF(ptr, type, field) ((type *)(((char *)(ptr)) - offsetof(type, field)))
 #endif
 
 #ifndef __maybe_unused
-#  define __maybe_unused      __attribute__((__unused__))
+#define __maybe_unused __attribute__((__unused__))
 #endif
 
 #ifndef USEC_PER_SEC
-#  define USEC_PER_SEC        1000000
+#define USEC_PER_SEC 1000000
 #endif
 
 /* Used by the RTIO and sensor parts (rtio.h, sensor.h). */
@@ -64,8 +62,7 @@
  */
 
 #ifndef GENMASK
-#  define GENMASK(h, l) \
-  (((~0U) - (1U << (l)) + 1) & (~0U >> (31 - (h))))
+#define GENMASK(h, l) (((~0U) - (1U << (l)) + 1) & (~0U >> (31 - (h))))
 #endif
 
 /* 64-bit masks (zephyr/sys/util.h; for the Q value print format of
@@ -73,53 +70,49 @@
  */
 
 #ifndef GENMASK64
-#  define GENMASK64(h, l) \
-  (((~0ULL) - (1ULL << (l)) + 1) & (~0ULL >> (64 - 1 - (h))))
+#define GENMASK64(h, l) (((~0ULL) - (1ULL << (l)) + 1) & (~0ULL >> (64 - 1 - (h))))
 #endif
 
 #ifndef FIELD_GET
-#  define FIELD_GET(mask, value) \
-  (((value) & (mask)) / ((mask) & ~((mask) << 1)))
+#define FIELD_GET(mask, value) (((value) & (mask)) / ((mask) & ~((mask) << 1)))
 #endif
 
 #ifndef FIELD_PREP
-#  define FIELD_PREP(mask, value) \
-  ((((uint32_t)(value)) * ((mask) & ~((mask) << 1))) & (mask))
+#define FIELD_PREP(mask, value) ((((uint32_t)(value)) * ((mask) & ~((mask) << 1))) & (mask))
 #endif
 
 #ifndef DIV_ROUND_UP
-#  define DIV_ROUND_UP(n, d)  (((n) + (d) - 1) / (d))
+#define DIV_ROUND_UP(n, d) (((n) + (d) - 1) / (d))
 #endif
 
 /* Round up to a multiple of the word size (4 bytes on the RP2040). */
 
 #ifndef WB_UP
-#  define WB_UP(x)            (((x) + sizeof(void *) - 1) & \
-                               ~(sizeof(void *) - 1))
+#define WB_UP(x) (((x) + sizeof(void *) - 1) & ~(sizeof(void *) - 1))
 #endif
 
 #ifndef _CONCAT
-#  define _DO_CONCAT(x, y)    x ## y
-#  define _CONCAT(x, y)       _DO_CONCAT(x, y)
+#define _DO_CONCAT(x, y) x##y
+#define _CONCAT(x, y)    _DO_CONCAT(x, y)
 #endif
 
 #ifndef CONCAT
-#  define CONCAT(x, y)        _CONCAT(x, y)
+#define CONCAT(x, y) _CONCAT(x, y)
 #endif
 
 #ifndef __aligned
-#  define __aligned(x)        __attribute__((__aligned__(x)))
+#define __aligned(x) __attribute__((__aligned__(x)))
 #endif
 
 /* <zephyr/toolchain/common.h> */
 
 #ifndef STRINGIFY
-#  define Z_STRINGIFY(x)      #x
-#  define STRINGIFY(s)        Z_STRINGIFY(s)
+#define Z_STRINGIFY(x) #x
+#define STRINGIFY(s)   Z_STRINGIFY(s)
 #endif
 
 #ifndef BUILD_ASSERT
-#  define BUILD_ASSERT(expr, ...) _Static_assert(expr, "" __VA_ARGS__)
+#define BUILD_ASSERT(expr, ...) _Static_assert(expr, "" __VA_ARGS__)
 #endif
 
 /* ilog2() of a 32-bit value: Zephyr's 31 - __builtin_clz(x) at run time,
@@ -128,8 +121,7 @@
  */
 
 #ifndef ilog2
-#  define ilog2(x) \
-  ((uint32_t)(x) == 0 ? -1 : 31 - __builtin_clz((uint32_t)(x)))
+#define ilog2(x) ((uint32_t)(x) == 0 ? -1 : 31 - __builtin_clz((uint32_t)(x)))
 #endif
 
 /* Used by the copies of Zephyr's NVS and settings (common/compat/subsys):
@@ -137,11 +129,11 @@
  */
 
 #ifndef KB
-#  define KB(x)               (((size_t)(x)) << 10)
+#define KB(x) (((size_t)(x)) << 10)
 #endif
 
 #ifndef ZTESTABLE_STATIC
-#  define ZTESTABLE_STATIC    static
+#define ZTESTABLE_STATIC static
 #endif
 
 /* The hexadecimal conversions of Zephyr's lib/utils/hex.c (the copy in
@@ -157,38 +149,33 @@ size_t hex2bin(const char *hex, size_t hexlen, uint8_t *buf, size_t buflen);
  * copy of Zephyr's getopt_long.c in common/compat/lib/utils/getopt uses).
  */
 
-#define sys_gcd(a, b) \
-  ((((__typeof__(a))-1) < 0) ? sys_gcd_s(a, b) : sys_gcd_u(a, b))
+#define sys_gcd(a, b) ((((__typeof__(a))-1) < 0) ? sys_gcd_s(a, b) : sys_gcd_u(a, b))
 
 static inline uint32_t sys_gcd_u(uint32_t a, uint32_t b)
 {
-  uint32_t c;
+	uint32_t c;
 
-  if (a == 0)
-    {
-      return b;
-    }
+	if (a == 0) {
+		return b;
+	}
 
-  if (b == 0)
-    {
-      return a;
-    }
+	if (b == 0) {
+		return a;
+	}
 
-  c = a % b;
-  while (c != 0)
-    {
-      a = b;
-      b = c;
-      c = a % b;
-    }
+	c = a % b;
+	while (c != 0) {
+		a = b;
+		b = c;
+		c = a % b;
+	}
 
-  return b;
+	return b;
 }
 
 static inline uint32_t sys_gcd_s(int32_t a, int32_t b)
 {
-  return sys_gcd_u(a < 0 ? -(uint32_t)a : (uint32_t)a,
-                   b < 0 ? -(uint32_t)b : (uint32_t)b);
+	return sys_gcd_u(a < 0 ? -(uint32_t)a : (uint32_t)a, b < 0 ? -(uint32_t)b : (uint32_t)b);
 }
 
 /* IS_ENABLED(CONFIG_X): 1 if CONFIG_X is defined as 1 (a NuttX "y"), else
@@ -196,10 +183,10 @@ static inline uint32_t sys_gcd_s(int32_t a, int32_t b)
  * Zephyr's util_macro.h / util_internal.h.
  */
 
-#define IS_ENABLED(config_macro)        Z_IS_ENABLED1(config_macro)
-#define Z_IS_ENABLED1(config_macro)     Z_IS_ENABLED2(_XXXX##config_macro)
-#define _XXXX1                          _YYYY,
-#define Z_IS_ENABLED2(one_or_two_args)  Z_IS_ENABLED3(one_or_two_args 1, 0)
+#define IS_ENABLED(config_macro)             Z_IS_ENABLED1(config_macro)
+#define Z_IS_ENABLED1(config_macro)          Z_IS_ENABLED2(_XXXX##config_macro)
+#define _XXXX1                               _YYYY,
+#define Z_IS_ENABLED2(one_or_two_args)       Z_IS_ENABLED3(one_or_two_args 1, 0)
 #define Z_IS_ENABLED3(ignore_this, val, ...) val
 
 #endif /* COMMON_COMPAT_INCLUDE_ZEPHYR_SYS_UTIL_H */

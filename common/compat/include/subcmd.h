@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* Subcommand dispatch for the port's commands ("kv", "nina", "wifi",
  * "i2c_dma"), with the output of the Zephyr shell
  * for a command registered with SHELL_CMD_REGISTER() and a static

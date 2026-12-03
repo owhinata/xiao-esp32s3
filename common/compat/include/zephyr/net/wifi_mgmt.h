@@ -1,4 +1,14 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Copyright (c) 2018 Texas Instruments, Incorporated
+ * Copyright (c) 2023 Nordic Semiconductor ASA
+ * Copyright (c) 2017 Intel Corporation.
+ * Copyright 2024 NXP
+ * Copyright (c) 2024 Nordic Semiconductor ASA
+ * Copyright (c) 2022 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 /* The part of Zephyr's <zephyr/net/wifi.h>, <zephyr/net/wifi_mgmt.h> and
  * <zephyr/net/offloaded_netdev.h> (Zephyr v4.5.0) that the NINA core's
  * Zephyr binding (common/drivers/nina/port/zephyr/nina_net.c, on the FreeRTOS

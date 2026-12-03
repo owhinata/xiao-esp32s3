@@ -12,7 +12,8 @@
  */
 
 /*
- * Copyright (c) 2017 Intel Corporation.
+ * Copyright (c) 2016 Intel Corporation.
+ * Copyright 2024 NXP
  * Copyright (c) 2023 Nordic Semiconductor ASA
  *
  * SPDX-License-Identifier: Apache-2.0

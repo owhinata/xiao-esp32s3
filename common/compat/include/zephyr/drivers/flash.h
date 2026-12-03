@@ -30,28 +30,25 @@
 
 #include <zephyr/device.h>
 
-struct flash_parameters
-{
-  /* Minimal write alignment and size */
+struct flash_parameters {
+	/* Minimal write alignment and size */
 
-  const size_t write_block_size;
+	const size_t write_block_size;
 
-  struct
-    {
-      bool no_explicit_erase : 1;
-      bool erase_value_readback_unsupported : 1;
-    } caps;
+	struct {
+		bool no_explicit_erase: 1;
+		bool erase_value_readback_unsupported: 1;
+	} caps;
 
-  /* Value of erased flash */
+	/* Value of erased flash */
 
-  uint8_t erase_value;
+	uint8_t erase_value;
 };
 
-struct flash_pages_info
-{
-  off_t start_offset;  /* from the start of the flash */
-  size_t size;
-  uint32_t index;
+struct flash_pages_info {
+	off_t start_offset; /* from the start of the flash */
+	size_t size;
+	uint32_t index;
 };
 
 /* The flash controller (Zephyr: DEVICE_DT_GET(DT_NODELABEL(ssi))). */
@@ -62,15 +59,13 @@ extern const struct device z_flash_kv_device;
  * OS boundary's error.  LEN 0 does nothing and returns 0.
  */
 
-int flash_read(const struct device *dev, off_t offset, void *data,
-               size_t len);
+int flash_read(const struct device *dev, off_t offset, void *data, size_t len);
 
 /* Programs LEN bytes at OFFSET (programming only clears bits), one
  * 256-byte page at a time with 0xff in the page around the data.
  */
 
-int flash_write(const struct device *dev, off_t offset, const void *data,
-                size_t len);
+int flash_write(const struct device *dev, off_t offset, const void *data, size_t len);
 
 /* Erases whole 4096-byte sectors, one at a time. */
 
@@ -83,6 +78,6 @@ int flash_flatten(const struct device *dev, off_t offset, size_t size);
 const struct flash_parameters *flash_get_parameters(const struct device *dev);
 size_t flash_get_write_block_size(const struct device *dev);
 int flash_get_page_info_by_offs(const struct device *dev, off_t offset,
-                                struct flash_pages_info *info);
+				struct flash_pages_info *info);
 
 #endif /* COMMON_COMPAT_INCLUDE_ZEPHYR_DRIVERS_FLASH_H */

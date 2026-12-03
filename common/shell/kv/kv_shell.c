@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The "kv" command: set, sethex, get and delete on the key-value store
  * (common/services/kv, kv_store.h) and "kv wipe confirm", which erases the
  * whole store (kv_store_wipe()).  The word "confirm" is required, so that a

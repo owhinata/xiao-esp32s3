@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* snprintk() of Zephyr's <zephyr/sys/printk.h>.  The Zephyr build has
  * CONFIG_PICOLIBC=y, where that header defines snprintk() and vsnprintk()
  * as snprintf() and vsnprintf() of the C library; so does this one.

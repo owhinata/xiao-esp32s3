@@ -71,25 +71,24 @@
 
 /* zephyr/shell/shell_types.h */
 
-enum shell_vt100_color
-{
-  SHELL_VT100_COLOR_DEFAULT,
-  SHELL_VT100_COLOR_BLACK,
-  SHELL_VT100_COLOR_RED,
-  SHELL_VT100_COLOR_GREEN,
-  SHELL_VT100_COLOR_YELLOW,
-  SHELL_VT100_COLOR_BLUE,
-  SHELL_VT100_COLOR_MAGENTA,
-  SHELL_VT100_COLOR_CYAN,
-  SHELL_VT100_COLOR_WHITE,
-  VT100_COLOR_END
+enum shell_vt100_color {
+	SHELL_VT100_COLOR_DEFAULT,
+	SHELL_VT100_COLOR_BLACK,
+	SHELL_VT100_COLOR_RED,
+	SHELL_VT100_COLOR_GREEN,
+	SHELL_VT100_COLOR_YELLOW,
+	SHELL_VT100_COLOR_BLUE,
+	SHELL_VT100_COLOR_MAGENTA,
+	SHELL_VT100_COLOR_CYAN,
+	SHELL_VT100_COLOR_WHITE,
+	VT100_COLOR_END
 };
 
-#define SHELL_NORMAL   SHELL_VT100_COLOR_DEFAULT
-#define SHELL_INFO     SHELL_VT100_COLOR_GREEN
-#define SHELL_OPTION   SHELL_VT100_COLOR_CYAN
-#define SHELL_WARNING  SHELL_VT100_COLOR_YELLOW
-#define SHELL_ERROR    SHELL_VT100_COLOR_RED
+#define SHELL_NORMAL  SHELL_VT100_COLOR_DEFAULT
+#define SHELL_INFO    SHELL_VT100_COLOR_GREEN
+#define SHELL_OPTION  SHELL_VT100_COLOR_CYAN
+#define SHELL_WARNING SHELL_VT100_COLOR_YELLOW
+#define SHELL_ERROR   SHELL_VT100_COLOR_RED
 
 /* The output to a backend (the OS's part of zshell.c, see
  * common/compat/port/zshell_os.h): COLOR is SHELL_NORMAL, SHELL_INFO,
@@ -97,23 +96,18 @@ enum shell_vt100_color
  * the sources that only pass NULL link without zshell.c.
  */
 
-void z_shell_backend_vfprintf(const struct shell *sh,
-                              enum shell_vt100_color color,
-                              const char *fmt, va_list args)
-  __attribute__((weak));
+void z_shell_backend_vfprintf(const struct shell *sh, enum shell_vt100_color color, const char *fmt,
+			      va_list args) __attribute__((weak));
 
-static inline void shell_vfprintf(const struct shell *sh,
-                                  enum shell_vt100_color color,
-                                  const char *fmt, va_list args)
+static inline void shell_vfprintf(const struct shell *sh, enum shell_vt100_color color,
+				  const char *fmt, va_list args)
 {
-  if (sh != NULL && z_shell_backend_vfprintf != NULL)
-    {
-      z_shell_backend_vfprintf(sh, color, fmt, args);
-      return;
-    }
+	if (sh != NULL && z_shell_backend_vfprintf != NULL) {
+		z_shell_backend_vfprintf(sh, color, fmt, args);
+		return;
+	}
 
-  vfprintf(color == SHELL_WARNING || color == SHELL_ERROR ? stderr : stdout,
-           fmt, args);
+	vfprintf(color == SHELL_WARNING || color == SHELL_ERROR ? stderr : stdout, fmt, args);
 }
 
 /* shell_fprintf() under a second name, which the macros below use: a
@@ -121,45 +115,35 @@ static inline void shell_vfprintf(const struct shell *sh,
  * header (common/shell/wifi/port/nuttx/wifi_credentials_shell.c).
  */
 
-static inline __attribute__((format(printf, 3, 4)))
-void z_shell_fprintf_(const struct shell *sh, enum shell_vt100_color color,
-                      const char *fmt, ...)
+static inline __attribute__((format(printf, 3, 4))) void
+z_shell_fprintf_(const struct shell *sh, enum shell_vt100_color color, const char *fmt, ...)
 {
-  va_list args;
+	va_list args;
 
-  va_start(args, fmt);
-  shell_vfprintf(sh, color, fmt, args);
-  va_end(args);
+	va_start(args, fmt);
+	shell_vfprintf(sh, color, fmt, args);
+	va_end(args);
 }
 
-static inline __attribute__((format(printf, 3, 4)))
-void shell_fprintf(const struct shell *sh, enum shell_vt100_color color,
-                   const char *fmt, ...)
+static inline __attribute__((format(printf, 3, 4))) void
+shell_fprintf(const struct shell *sh, enum shell_vt100_color color, const char *fmt, ...)
 {
-  va_list args;
+	va_list args;
 
-  va_start(args, fmt);
-  shell_vfprintf(sh, color, fmt, args);
-  va_end(args);
+	va_start(args, fmt);
+	shell_vfprintf(sh, color, fmt, args);
+	va_end(args);
 }
 
-#define shell_fprintf_normal(sh, fmt, ...) \
-  z_shell_fprintf_(sh, SHELL_NORMAL, fmt, ##__VA_ARGS__)
-#define shell_fprintf_info(sh, fmt, ...) \
-  z_shell_fprintf_(sh, SHELL_INFO, fmt, ##__VA_ARGS__)
-#define shell_fprintf_warn(sh, fmt, ...) \
-  z_shell_fprintf_(sh, SHELL_WARNING, fmt, ##__VA_ARGS__)
-#define shell_fprintf_error(sh, fmt, ...) \
-  z_shell_fprintf_(sh, SHELL_ERROR, fmt, ##__VA_ARGS__)
+#define shell_fprintf_normal(sh, fmt, ...) z_shell_fprintf_(sh, SHELL_NORMAL, fmt, ##__VA_ARGS__)
+#define shell_fprintf_info(sh, fmt, ...)   z_shell_fprintf_(sh, SHELL_INFO, fmt, ##__VA_ARGS__)
+#define shell_fprintf_warn(sh, fmt, ...)   z_shell_fprintf_(sh, SHELL_WARNING, fmt, ##__VA_ARGS__)
+#define shell_fprintf_error(sh, fmt, ...)  z_shell_fprintf_(sh, SHELL_ERROR, fmt, ##__VA_ARGS__)
 
-#define shell_print(sh, fmt, ...) \
-  shell_fprintf_normal(sh, fmt "\n", ##__VA_ARGS__)
-#define shell_info(sh, fmt, ...) \
-  shell_fprintf_info(sh, fmt "\n", ##__VA_ARGS__)
-#define shell_warn(sh, fmt, ...) \
-  shell_fprintf_warn(sh, fmt "\n", ##__VA_ARGS__)
-#define shell_error(sh, fmt, ...) \
-  shell_fprintf_error(sh, fmt "\n", ##__VA_ARGS__)
+#define shell_print(sh, fmt, ...) shell_fprintf_normal(sh, fmt "\n", ##__VA_ARGS__)
+#define shell_info(sh, fmt, ...)  shell_fprintf_info(sh, fmt "\n", ##__VA_ARGS__)
+#define shell_warn(sh, fmt, ...)  shell_fprintf_warn(sh, fmt "\n", ##__VA_ARGS__)
+#define shell_error(sh, fmt, ...) shell_fprintf_error(sh, fmt "\n", ##__VA_ARGS__)
 
 /* Command sets ------------------------------------------------------------*/
 
@@ -169,112 +153,100 @@ void shell_fprintf(const struct shell *sh, enum shell_vt100_color color,
 
 /* SHELL_CMD_HELP_PRINTED: a handler's value after printing its help. */
 
-#define SHELL_CMD_HELP_PRINTED   (1)
+#define SHELL_CMD_HELP_PRINTED (1)
 
-struct shell_static_args
-{
-  uint8_t mandatory;   /* number of mandatory arguments, with the command */
-  uint8_t optional;    /* number of optional arguments */
+struct shell_static_args {
+	uint8_t mandatory; /* number of mandatory arguments, with the command */
+	uint8_t optional;  /* number of optional arguments */
 };
 
 struct shell_static_entry;
 
-typedef void (*shell_dynamic_get)(size_t idx,
-                                  struct shell_static_entry *entry);
-typedef int (*shell_cmd_handler)(const struct shell *sh, size_t argc,
-                                 char **argv);
+typedef void (*shell_dynamic_get)(size_t idx, struct shell_static_entry *entry);
+typedef int (*shell_cmd_handler)(const struct shell *sh, size_t argc, char **argv);
 
 /* Zephyr's union shell_cmd_entry, with the kind that Zephyr reads from the
  * linker section the set is in.
  */
 
-struct shell_cmd_entry
-{
-  bool is_dynamic;
-  union
-    {
-      shell_dynamic_get dynamic_get;              /* dynamic set */
-      const struct shell_static_entry *entry;     /* static set */
-    };
+struct shell_cmd_entry {
+	bool is_dynamic;
+	union {
+		shell_dynamic_get dynamic_get;          /* dynamic set */
+		const struct shell_static_entry *entry; /* static set */
+	};
 };
 
-struct shell_static_entry
-{
-  const char *syntax;
-  const char *help;
-  const struct shell_cmd_entry *subcmd;
-  shell_cmd_handler handler;
-  struct shell_static_args args;
+struct shell_static_entry {
+	const char *syntax;
+	const char *help;
+	const struct shell_cmd_entry *subcmd;
+	shell_cmd_handler handler;
+	struct shell_static_args args;
 };
 
 /* SHELL_HELP(): a help text with a separate usage line. */
 
 #define SHELL_STRUCTURED_HELP_MAGIC 0x86D20BC4
 
-struct shell_cmd_help
-{
-  uint32_t magic;
-  const char *description;
-  const char *usage;
+struct shell_cmd_help {
+	uint32_t magic;
+	const char *description;
+	const char *usage;
 };
 
-#define SHELL_HELP(_description, _usage) \
-  ((const char *)&(const struct shell_cmd_help){ \
-    .magic = SHELL_STRUCTURED_HELP_MAGIC, \
-    .description = (_description), \
-    .usage = (_usage), \
-  })
+#define SHELL_HELP(_description, _usage)                                                           \
+	((const char *)&(const struct shell_cmd_help){                                             \
+		.magic = SHELL_STRUCTURED_HELP_MAGIC,                                              \
+		.description = (_description),                                                     \
+		.usage = (_usage),                                                                 \
+	})
 
 static inline bool shell_help_is_structured(const char *help)
 {
-  const struct shell_cmd_help *structured =
-    (const struct shell_cmd_help *)help;
+	const struct shell_cmd_help *structured = (const struct shell_cmd_help *)help;
 
-  return structured != NULL &&
-         ((uintptr_t)structured % __alignof__(struct shell_cmd_help)) == 0 &&
-         structured->magic == SHELL_STRUCTURED_HELP_MAGIC;
+	return structured != NULL &&
+	       ((uintptr_t)structured % __alignof__(struct shell_cmd_help)) == 0 &&
+	       structured->magic == SHELL_STRUCTURED_HELP_MAGIC;
 }
 
-#define SHELL_EXPR_CMD_ARG(_expr, _syntax, _subcmd, _help, _handler, \
-                           _mand, _opt) \
-  { \
-    .syntax = (_expr) ? (const char *)STRINGIFY(_syntax) : "", \
-    .help = (_expr) ? (const char *)(_help) : NULL, \
-    .subcmd = (const struct shell_cmd_entry *)((_expr) ? (_subcmd) : NULL), \
-    .handler = (shell_cmd_handler)((_expr) ? (_handler) : NULL), \
-    .args = { .mandatory = (_mand), .optional = (_opt) }, \
-  }
+#define SHELL_EXPR_CMD_ARG(_expr, _syntax, _subcmd, _help, _handler, _mand, _opt)                  \
+	{                                                                                          \
+		.syntax = (_expr)                                                                  \
+			? (const char *)STRINGIFY(_syntax) : "", .help = (_expr) ? (const char *)(_help) : NULL,   \
+				  .subcmd = (const struct shell_cmd_entry *)((_expr) ? (_subcmd)   \
+										     : NULL),      \
+				  .handler = (shell_cmd_handler)((_expr) ? (_handler) : NULL),     \
+				  .args = {.mandatory = (_mand), .optional = (_opt)},              \
+	}
 
-#define SHELL_CMD_ARG(syntax, subcmd, help, handler, mand, opt) \
-  SHELL_EXPR_CMD_ARG(1, syntax, subcmd, help, handler, mand, opt)
-#define SHELL_CMD(_syntax, _subcmd, _help, _handler) \
-  SHELL_CMD_ARG(_syntax, _subcmd, _help, _handler, 0, 0)
-#define SHELL_COND_CMD_ARG(_flag, _syntax, _subcmd, _help, _handler, \
-                           _mand, _opt) \
-  SHELL_EXPR_CMD_ARG(IS_ENABLED(_flag), _syntax, _subcmd, _help, _handler, \
-                     _mand, _opt)
-#define SHELL_COND_CMD(_flag, _syntax, _subcmd, _help, _handler) \
-  SHELL_COND_CMD_ARG(_flag, _syntax, _subcmd, _help, _handler, 0, 0)
+#define SHELL_CMD_ARG(syntax, subcmd, help, handler, mand, opt)                                    \
+	SHELL_EXPR_CMD_ARG(1, syntax, subcmd, help, handler, mand, opt)
+#define SHELL_CMD(_syntax, _subcmd, _help, _handler)                                               \
+	SHELL_CMD_ARG(_syntax, _subcmd, _help, _handler, 0, 0)
+#define SHELL_COND_CMD_ARG(_flag, _syntax, _subcmd, _help, _handler, _mand, _opt)                  \
+	SHELL_EXPR_CMD_ARG(IS_ENABLED(_flag), _syntax, _subcmd, _help, _handler, _mand, _opt)
+#define SHELL_COND_CMD(_flag, _syntax, _subcmd, _help, _handler)                                   \
+	SHELL_COND_CMD_ARG(_flag, _syntax, _subcmd, _help, _handler, 0, 0)
 
-#define SHELL_SUBCMD_SET_END { 0 }
+#define SHELL_SUBCMD_SET_END                                                                       \
+	{                                                                                          \
+		0                                                                                  \
+	}
 
-#define SHELL_STATIC_SUBCMD_SET_CREATE(name, ...) \
-  static const struct shell_static_entry shell_##name[] = \
-    { \
-      __VA_ARGS__ \
-    }; \
-  static const struct shell_cmd_entry name = \
-    { \
-      .is_dynamic = false, \
-      .entry = shell_##name, \
-    }
+#define SHELL_STATIC_SUBCMD_SET_CREATE(name, ...)                                                  \
+	static const struct shell_static_entry shell_##name[] = {__VA_ARGS__};                     \
+	static const struct shell_cmd_entry name = {                                               \
+		.is_dynamic = false,                                                               \
+		.entry = shell_##name,                                                             \
+	}
 
-#define SHELL_DYNAMIC_CMD_CREATE(name, get) \
-  static const struct shell_cmd_entry name = \
-    { \
-      .is_dynamic = true, \
-      .dynamic_get = (get), \
-    }
+#define SHELL_DYNAMIC_CMD_CREATE(name, get)                                                        \
+	static const struct shell_cmd_entry name = {                                               \
+		.is_dynamic = true,                                                                \
+		.dynamic_get = (get),                                                              \
+	}
 
 /* Runs the root command ROOT with the words of main() (ARGV[0] is the
  * command's name) as the Zephyr shell runs a command line, on the backend
@@ -283,8 +255,7 @@ static inline bool shell_help_is_structured(const char *help)
  * common/compat/shell_cmd/zshell.c.
  */
 
-int z_shell_cmd_main(const struct shell_static_entry *root, int argc,
-                     char **argv);
+int z_shell_cmd_main(const struct shell_static_entry *root, int argc, char **argv);
 
 /* SHELL_CMD_ARG_REGISTER() / SHELL_CMD_REGISTER(): the command's entry,
  * int Z_SHELL_CMD_MAIN(syntax)(int argc, char *argv[]), which runs it with
@@ -297,9 +268,9 @@ int z_shell_cmd_main(const struct shell_static_entry *root, int argc,
  */
 
 #ifdef Z_SHELL_CMD_NAMED_MAIN
-#  define Z_SHELL_CMD_MAIN(syntax) z_shell_main_##syntax
+#define Z_SHELL_CMD_MAIN(syntax) z_shell_main_##syntax
 #else
-#  define Z_SHELL_CMD_MAIN(syntax) main
+#define Z_SHELL_CMD_MAIN(syntax) main
 #endif
 
 /* With Z_SHELL_CMD_ROOT_GLOBAL (the FreeRTOS build defines it for every
@@ -310,25 +281,23 @@ int z_shell_cmd_main(const struct shell_static_entry *root, int argc,
  */
 
 #ifdef Z_SHELL_CMD_ROOT_GLOBAL
-#define SHELL_CMD_ARG_REGISTER(syntax, subcmd, help, handler, mandatory, \
-                               optional) \
-  extern const struct shell_static_entry z_shell_root_##syntax; \
-  const struct shell_static_entry z_shell_root_##syntax = \
-    SHELL_CMD_ARG(syntax, subcmd, help, handler, mandatory, optional)
+#define SHELL_CMD_ARG_REGISTER(syntax, subcmd, help, handler, mandatory, optional)                 \
+	extern const struct shell_static_entry z_shell_root_##syntax;                              \
+	const struct shell_static_entry z_shell_root_##syntax =                                    \
+		SHELL_CMD_ARG(syntax, subcmd, help, handler, mandatory, optional)
 #else
-#define SHELL_CMD_ARG_REGISTER(syntax, subcmd, help, handler, mandatory, \
-                               optional) \
-  static const struct shell_static_entry z_shell_root_##syntax = \
-    SHELL_CMD_ARG(syntax, subcmd, help, handler, mandatory, optional); \
-  int Z_SHELL_CMD_MAIN(syntax)(int argc, char *argv[]); \
-  int Z_SHELL_CMD_MAIN(syntax)(int argc, char *argv[]) \
-  { \
-    return z_shell_cmd_main(&z_shell_root_##syntax, argc, argv); \
-  }
+#define SHELL_CMD_ARG_REGISTER(syntax, subcmd, help, handler, mandatory, optional)                 \
+	static const struct shell_static_entry z_shell_root_##syntax =                             \
+		SHELL_CMD_ARG(syntax, subcmd, help, handler, mandatory, optional);                 \
+	int Z_SHELL_CMD_MAIN(syntax)(int argc, char *argv[]);                                      \
+	int Z_SHELL_CMD_MAIN(syntax)(int argc, char *argv[])                                       \
+	{                                                                                          \
+		return z_shell_cmd_main(&z_shell_root_##syntax, argc, argv);                       \
+	}
 #endif
 
-#define SHELL_CMD_REGISTER(syntax, subcmd, help, handler) \
-  SHELL_CMD_ARG_REGISTER(syntax, subcmd, help, handler, 0, 0)
+#define SHELL_CMD_REGISTER(syntax, subcmd, help, handler)                                          \
+	SHELL_CMD_ARG_REGISTER(syntax, subcmd, help, handler, 0, 0)
 
 /* SHELL_SUBCMD_ADD((parent), syntax, subcmd, help, handler, mand, opt):
  * Zephyr puts the entry in a linker section of the parent command, from
@@ -343,17 +312,15 @@ int z_shell_cmd_main(const struct shell_static_entry *root, int argc,
  * for "wifi").
  */
 
-#define Z_SHELL_UNPAREN(...) __VA_ARGS__
+#define Z_SHELL_UNPAREN(...)                 __VA_ARGS__
 #define Z_SHELL_SUBCMD_NAME_(parent, syntax) z_shell_subcmd_##parent##_##syntax
-#define Z_SHELL_SUBCMD_NAME(parent, syntax) Z_SHELL_SUBCMD_NAME_(parent, syntax)
+#define Z_SHELL_SUBCMD_NAME(parent, syntax)  Z_SHELL_SUBCMD_NAME_(parent, syntax)
 
-#define SHELL_SUBCMD_ADD(_parent, _syntax, _subcmd, _help, _handler, _mand, \
-                         _opt) \
-  extern const struct shell_static_entry \
-    Z_SHELL_SUBCMD_NAME(Z_SHELL_UNPAREN _parent, _syntax); \
-  const struct shell_static_entry \
-    Z_SHELL_SUBCMD_NAME(Z_SHELL_UNPAREN _parent, _syntax) = \
-    SHELL_CMD_ARG(_syntax, _subcmd, _help, _handler, _mand, _opt)
+#define SHELL_SUBCMD_ADD(_parent, _syntax, _subcmd, _help, _handler, _mand, _opt)                  \
+	extern const struct shell_static_entry Z_SHELL_SUBCMD_NAME(Z_SHELL_UNPAREN _parent,        \
+								   _syntax);                       \
+	const struct shell_static_entry Z_SHELL_SUBCMD_NAME(Z_SHELL_UNPAREN _parent, _syntax) =    \
+		SHELL_CMD_ARG(_syntax, _subcmd, _help, _handler, _mand, _opt)
 
 /* Zephyr's shell_help(sh): prints the help of the command that runs (the
  * deepest one with a handler), as a wrong argument count does.  From the
@@ -372,8 +339,8 @@ void shell_help(const struct shell *sh);
 
 #define SHELL_HEXDUMP_BYTES_IN_LINE 16
 
-void shell_hexdump_line(const struct shell *sh, unsigned int offset,
-                        const uint8_t *data, size_t len);
+void shell_hexdump_line(const struct shell *sh, unsigned int offset, const uint8_t *data,
+			size_t len);
 void shell_hexdump(const struct shell *sh, const uint8_t *data, size_t len);
 
 /* Devices (common/compat/shell_cmd/zshell.c, on the devices of
@@ -385,8 +352,7 @@ typedef bool (*shell_device_filter_t)(const struct device *dev);
 
 /* The IDX-th ready device with a name that FILTER (if not NULL) accepts. */
 
-const struct device *shell_device_filter(size_t idx,
-                                         shell_device_filter_t filter);
+const struct device *shell_device_filter(size_t idx, shell_device_filter_t filter);
 
 /* device_get_binding(NAME), else the device with the devicetree node label
  * NAME (CONFIG_DEVICE_DT_METADATA of the Zephyr build).

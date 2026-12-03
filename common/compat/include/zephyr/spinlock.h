@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* Zephyr's k_spinlock (<zephyr/spinlock.h>) for the compatibility layer.
  * The RP2040 build of Zephyr runs on one CPU (no CONFIG_SMP), where
  * k_spin_lock() masks interrupts and returns the previous state; with

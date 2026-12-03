@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* <zephyr/sys/iterable_sections.h> for the sources that include it without
  * using it in this build: the sensor shell (common/shell/sensor/port/nuttx) walks the
  * sensor_info section only with CONFIG_SENSOR_INFO, which the Zephyr build

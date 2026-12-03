@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The "ntp" command: "ntp status" shows the time synchronization
  * (common/services/time_sync, time_sync.h) from one snapshot of its state
  * (time_sync_status_get()) and the server options (CONFIG_NINA_NTP_*).

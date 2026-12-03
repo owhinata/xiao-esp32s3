@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* Keeps an estimate of the NTP server's time, normally the PC that provides
  * the Wi-Fi network (the default gateway). The server is asked every few
  * seconds and the exchanges with the shortest round trip are used; see
@@ -260,6 +260,11 @@ static void sync_thread(void *a, void *b, void *c)
 
 				atomic_inc(&queries);
 				ret = exchange(fd, &sample);
+				if (!ret && (!atomic_get(&wifi_connected) ||
+					     generation != atomic_get(&wifi_generation))) {
+					/* The reply of a connection that has ended. */
+					break;
+				}
 				if (!ret) {
 					record(&sample);
 				} else if (ret == -ETIMEDOUT) {

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The big-endian accessors of Zephyr's <zephyr/sys/byteorder.h> that the
  * ported code uses, with Zephyr's definitions: values at any alignment,
  * independent of the CPU's byte order.  Part of the small Zephyr

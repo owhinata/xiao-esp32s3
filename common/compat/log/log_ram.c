@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/* SPDX-License-Identifier: MIT */
 /* The RAM log (log_ram.h) of the four builds and the functions of the
  * LOG_* macros (app_log.h) of the builds other than Zephyr's, on the OS's
  * part declared in log_ram_os.h.  The Zephyr build's LOG_*() are Zephyr's:
@@ -49,84 +49,86 @@ static uint64_t dropped;
 
 static inline void log_ram_append(const char *data, size_t length)
 {
-  log_ram_os_irqstate_t flags = log_ram_os_irq_save();
+	log_ram_os_irqstate_t flags = log_ram_os_irq_save();
 
-  log_ring_store(&retained, &dropped, data, length);
-  log_ram_os_irq_restore(flags);
+	log_ring_store(&retained, &dropped, data, length);
+	log_ram_os_irq_restore(flags);
 }
 
 /* Public functions ----------------------------------------------------- */
 
 void log_ram_initialize(void)
 {
-  log_ram_os_irqstate_t flags = log_ram_os_irq_save();
+	log_ram_os_irqstate_t flags = log_ram_os_irq_save();
 
-  log_ring_validate(&retained);
-  log_ram_os_irq_restore(flags);
+	log_ring_validate(&retained);
+	log_ram_os_irq_restore(flags);
 
-  log_ram_os_attach();
+	log_ram_os_attach();
 }
 
 void log_ram_store(const char *data, size_t length)
 {
-  log_ram_append(data, length);
+	log_ram_append(data, length);
 }
 
-size_t log_ram_piece(uint64_t *position, bool *first, char *piece,
-                     size_t max)
+size_t log_ram_piece(uint64_t *position, bool *first, char *piece, size_t max)
 {
-  log_ram_os_irqstate_t flags = log_ram_os_irq_save();
-  size_t n = log_ring_piece(&retained, dropped, position, first,
-                            piece, max);
+	log_ram_os_irqstate_t flags = log_ram_os_irq_save();
+	size_t n = log_ring_piece(&retained, dropped, position, first, piece, max);
 
-  log_ram_os_irq_restore(flags);
-  return n;
+	log_ram_os_irq_restore(flags);
+	return n;
 }
 
-void app_log_vprintf(int level, const char *module, const char *func,
-                     const char *fmt, va_list ap)
+uint64_t log_ram_end(void)
 {
-  char line[APP_LOG_LINE_MAX];
-  uint64_t now = log_ram_os_uptime_us();
-  size_t room = sizeof(line) - 1;  /* keep one byte for '\n' */
-  size_t length;
-  int n;
+	log_ram_os_irqstate_t flags = log_ram_os_irq_save();
+	uint64_t end = dropped + retained.length;
 
-  n = log_ring_prefix(line, room + 1, now, level, module, func);
-  length = n < 0 ? 0 : ((size_t)n < room ? (size_t)n : room);
-  if (length < room)
-    {
-      n = vsnprintf(line + length, room - length + 1, fmt, ap);
-      if (n > 0)
-        {
-          length += (size_t)n < room - length ? (size_t)n : room - length;
-        }
-    }
-
-  line[length++] = '\n';
-  log_ram_append(line, length);
+	log_ram_os_irq_restore(flags);
+	return end;
 }
 
-void app_log_printf(int level, const char *module, const char *func,
-                    const char *fmt, ...)
+void app_log_vprintf(int level, const char *module, const char *func, const char *fmt, va_list ap)
 {
-  va_list ap;
+	char line[APP_LOG_LINE_MAX];
+	uint64_t now = log_ram_os_uptime_us();
+	size_t room = sizeof(line) - 1; /* keep one byte for '\n' */
+	size_t length;
+	int n;
 
-  va_start(ap, fmt);
-  app_log_vprintf(level, module, func, fmt, ap);
-  va_end(ap);
+	n = log_ring_prefix(line, room + 1, now, level, module, func);
+	length = n < 0 ? 0 : ((size_t)n < room ? (size_t)n : room);
+	if (length < room) {
+		n = vsnprintf(line + length, room - length + 1, fmt, ap);
+		if (n > 0) {
+			length += (size_t)n < room - length ? (size_t)n : room - length;
+		}
+	}
+
+	line[length++] = '\n';
+	log_ram_append(line, length);
 }
 
-bool app_log_ratelimit_pass(uint32_t *last_ms, uint32_t *skipped,
-                            uint32_t rate_ms, uint32_t *skipped_out)
+void app_log_printf(int level, const char *module, const char *func, const char *fmt, ...)
 {
-  /* Zephyr: k_uptime_get_32(), milliseconds since the start. */
+	va_list ap;
 
-  uint32_t now_ms = (uint32_t)(log_ram_os_uptime_us() / 1000U);
-  log_ram_os_irqstate_t flags = log_ram_os_irq_save();
-  bool pass = log_ring_ratelimit(last_ms, skipped, now_ms, rate_ms,
-                                 skipped_out);
+	va_start(ap, fmt);
+	app_log_vprintf(level, module, func, fmt, ap);
+	va_end(ap);
+}
 
-  log_ram_os_irq_restore(flags);
-  return pass;
+bool app_log_ratelimit_pass(uint32_t *last_ms, uint32_t *skipped, uint32_t rate_ms,
+			    uint32_t *skipped_out)
+{
+	/* Zephyr: k_uptime_get_32(), milliseconds since the start. */
+
+	uint32_t now_ms = (uint32_t)(log_ram_os_uptime_us() / 1000U);
+	log_ram_os_irqstate_t flags = log_ram_os_irq_save();
+	bool pass = log_ring_ratelimit(last_ms, skipped, now_ms, rate_ms, skipped_out);
+
+	log_ram_os_irq_restore(flags);
+	return pass;
 }
