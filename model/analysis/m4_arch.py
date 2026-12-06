@@ -1,7 +1,8 @@
 """Experimental CNN architectures of the M4 detector (m4_variant.py --arch).
 
 The M4 CNN (`base`, compare._make_net / features_np.cnn_forward) sees a
-(98 frames x 40 mel) window through three 3x3 convolutions (receptive field
+(98 frames x 40 mel; a set's band count for the other CNN sets) window
+through three 3x3 convolutions (receptive field
 18 frames) and a global mean, which does not keep how long a sound lasts.
 The other architectures keep the three convolution stages and change what
 follows, so that the head can use duration:
@@ -117,7 +118,7 @@ def make_net(torch, arch: str):
                     ))
             self.fc = nn.Linear(2 * f, 1)
 
-        def forward(self, x):  # x (B, 98, 40) -> logit (B,)
+        def forward(self, x):  # x (B, 98, n_mels) -> logit (B,)
             x = x[:, None]
             x = nn.functional.max_pool2d(torch.relu(self.conv1(x)), 2)
             x = nn.functional.max_pool2d(torch.relu(self.conv2(x)), 2)
@@ -184,7 +185,7 @@ def _conv1d(x: np.ndarray, W: np.ndarray, b: np.ndarray, dil: int) -> np.ndarray
 
 
 def forward(arch: str, params, M: np.ndarray) -> np.ndarray:
-    """Probabilities (B,) of normalised windows M (B, 98, 40) by the network
+    """Probabilities (B,) of normalised windows M (B, 98, n_mels) by the network
     of arch (base: features_np.cnn_forward, unchanged)."""
     check_arch(arch)
     if arch == BASE:
@@ -260,8 +261,8 @@ def _expected_keys(cfg: dict, arch: str) -> dict:
     for s in cfg["seeds"]:
         for k, shp in shapes(arch).items():
             keys[f"s{s}/{k}"] = (shp, "f4")
-        keys[f"s{s}/mean"] = ((m4_infer.N_MEL,), "f8")
-        keys[f"s{s}/std"] = ((m4_infer.N_MEL,), "f8")
+        keys[f"s{s}/mean"] = ((m4_infer.n_mel(cfg["set"]),), "f8")
+        keys[f"s{s}/std"] = ((m4_infer.n_mel(cfg["set"]),), "f8")
     return keys
 
 

@@ -38,7 +38,7 @@ public sealed class M4Model
     /// <summary>The mel matrix of the set mfe40 (40 x 257, float64, 0 to 4000 Hz), looked up in the directory of the weights file.</summary>
     public const string MelFileName = "mel40_htk_0_4000.npy";
 
-    /// <summary>The file name of a CNN set's mel matrix: <c>mel40_htk_&lt;low&gt;_4000.npy</c> (features_np.mel40_path).</summary>
+    /// <summary>The file name of a CNN set's mel matrix: <c>mel40_htk_&lt;low&gt;_4000.npy</c> (features_np.cnn_mel_path).</summary>
     public static string MelFileNameOf(string set) =>
         string.Create(CultureInfo.InvariantCulture, $"mel40_htk_{M4Config.CnnSets[set]}_4000.npy");
 

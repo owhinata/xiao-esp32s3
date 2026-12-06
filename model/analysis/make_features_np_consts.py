@@ -8,7 +8,12 @@
   analysis/mel40_htk_200_4000.npy, mel40_htk_500_4000.npy
                                  the 40-band matrices of the experimental CNN
                                  sets mfe40f200 / mfe40f500 (same construction,
-                                 lower edge 200 / 500 Hz; features_np.CNN_FMIN_HZ).
+                                 lower edge 200 / 500 Hz; features_np.CNN_MEL).
+  analysis/mel40_htk_0_6000.npy, mel40_htk_0_8000.npy, mel47_htk_0_6000.npy,
+  mel53_htk_0_8000.npy           the matrices of the experimental CNN sets
+                                 mfe40h6000 / mfe40h8000 / mfe47h6000 /
+                                 mfe53h8000 (same construction, upper edge and
+                                 band count of features_np.CNN_MEL).
   analysis/features_np_ref.npz   照合用の参照: 間引きのタップ（scipy の firwin、
                                  61）、決定的な合成入力（features_np.reference_*。
                                  入力の信号そのものは入れない）に対する librosa 版
@@ -34,26 +39,28 @@ import librosa  # noqa: E402
 import scipy.fft  # noqa: E402
 import scipy.signal  # noqa: E402
 
-# path -> (number of bands, lower edge in Hz)
+# path -> (number of bands, lower edge in Hz, upper edge in Hz)
 MEL_SPECS = {
-    fnp.MEL40_PATH: (fnp.N_MEL_CNN, 0.0),
-    fnp.MEL26_PATH: (fnp.N_MEL_A, 0.0),
+    fnp.MEL40_PATH: (fnp.N_MEL_CNN, 0.0, fnp.A_FMAX_HZ),
+    fnp.MEL26_PATH: (fnp.N_MEL_A, 0.0, fnp.A_FMAX_HZ),
     **{
-        fnp.mel40_path(f): (fnp.N_MEL_CNN, f)
-        for s, f in fnp.CNN_FMIN_HZ.items()
+        fnp.cnn_mel_path(s): (n, fmin, fmax)
+        for s, (fmin, fmax, n) in fnp.CNN_MEL.items()
         if s != "mfe40"
     },
 }
 REF_KEYS = ("taps", "mfe40", "a52", "cnn")
 
 
-def librosa_mel(n_mels: int, fmin: float = 0.0) -> np.ndarray:
+def librosa_mel(
+    n_mels: int, fmin: float = 0.0, fmax: float = fnp.A_FMAX_HZ
+) -> np.ndarray:
     return librosa.filters.mel(
         sr=fnp.SR,
         n_fft=fnp.N_FFT,
         n_mels=n_mels,
         fmin=fmin,
-        fmax=fnp.A_FMAX_HZ,
+        fmax=fmax,
         htk=True,
         norm=None,
         dtype=np.float64,
@@ -93,7 +100,7 @@ def ref_a52(x: np.ndarray, mel26: np.ndarray) -> np.ndarray:
 
 def build() -> tuple[dict, dict]:
     """(パス → メル行列, 参照の dict)。ファイルは書かない。"""
-    mels = {p: librosa_mel(n, f) for p, (n, f) in MEL_SPECS.items()}
+    mels = {p: librosa_mel(n, lo, hi) for p, (n, lo, hi) in MEL_SPECS.items()}
     mel40, mel26 = mels[fnp.MEL40_PATH], mels[fnp.MEL26_PATH]
     x = fnp.reference_signal()
     params, M = fnp.reference_cnn()

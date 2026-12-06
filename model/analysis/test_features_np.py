@@ -282,16 +282,17 @@ class MelTest(unittest.TestCase):
     def test_variant_sets(self):
         """The experimental CNN sets: the same construction with a higher
         lower edge; mfe(x, "mfe40") is mfe40(x)."""
+        low = {"mfe40": 0.0, "mfe40f200": 200.0, "mfe40f500": 500.0}
         self.assertEqual(
-            fnp.CNN_FMIN_HZ,
-            {"mfe40": 0.0, "mfe40f200": 200.0, "mfe40f500": 500.0},
+            {s: fnp.CNN_MEL[s] for s in low},
+            {s: (f, 4000.0, 40) for s, f in low.items()},
         )
         self.assertEqual(fnp.CNN_SETS, v2.CNN_SETS)
         self.assertIs(fnp.cnn_mel("mfe40"), fnp.MEL40)
-        self.assertEqual(fnp.mel40_path(0.0), fnp.MEL40_PATH)
+        self.assertEqual(fnp.cnn_mel_path("mfe40"), fnp.MEL40_PATH)
         x = fnp.reference_signal()
         np.testing.assert_array_equal(fnp.mfe(x, "mfe40"), fnp.mfe40(x))
-        for s, f in fnp.CNN_FMIN_HZ.items():
+        for s, f in low.items():
             with self.subTest(s):
                 M = fnp.cnn_mel(s)
                 self.assertEqual(M.shape, (40, 257))
@@ -304,6 +305,59 @@ class MelTest(unittest.TestCase):
                 self.assertEqual(fnp.mfe(x[:100], s).sum(), 0.0)
         with self.assertRaises(ValueError):
             fnp.cnn_mel("mfe40f100")
+
+    def test_high_sets(self):
+        """The sets reaching above 4000 Hz: 0 Hz to 6000 / 8000 Hz with 40,
+        47 or 53 bands, librosa's matrix of that construction; the CNN input
+        is (98, n_mels); the existing sets' files and values are unchanged."""
+        high = {
+            "mfe40h6000": (0.0, 6000.0, 40),
+            "mfe40h8000": (0.0, 8000.0, 40),
+            "mfe47h6000": (0.0, 6000.0, 47),
+            "mfe53h8000": (0.0, 8000.0, 53),
+        }
+        self.assertEqual(
+            fnp.CNN_SETS, ("mfe40", "mfe40f200", "mfe40f500", *high)
+        )
+        x = fnp.reference_signal()
+        freqs = np.arange(257) * REF_SR / REF_N_FFT
+        for s, (lo, hi, n) in high.items():
+            with self.subTest(s):
+                self.assertEqual(fnp.CNN_MEL[s], (lo, hi, n))
+                self.assertEqual(fnp.cnn_n_mels(s), n)
+                self.assertEqual(v2.cnn_n_mels(s), n)
+                self.assertEqual(
+                    fnp.cnn_mel_path(s).name, f"mel{n}_htk_0_{int(hi)}.npy"
+                )
+                M = fnp.cnn_mel(s)
+                self.assertEqual((M.shape, M.dtype), ((n, 257), np.float64))
+                np.testing.assert_array_equal(M, ref_mel(n, hi, lo))
+                self.assertTrue((M.sum(axis=1) > 0).all())
+                self.assertEqual(M[:, freqs > hi].sum(), 0.0)
+                # the top band's weight lies above 4000 Hz
+                self.assertGreater(M[-1, freqs > 4000.0].sum(), 0.0)
+                got = fnp.mfe(x, s)
+                self.assertEqual((got.shape, got.dtype), ((98, n), np.float32))
+                self.assertTrue(np.isfinite(got).all())
+                short = fnp.mfe(x[:100], s)
+                self.assertEqual(short.shape, (98, n))
+                self.assertEqual(short.sum(), 0.0)
+                self.assertEqual(v2.mfe_one(x[:16000], s).shape, (98, n))
+        # about mfe40's band width on the mel scale (HTK mel)
+        mel = lambda f: 2595.0 * np.log10(1.0 + f / 700.0)
+        w40 = mel(4000.0) / 41
+        for s in ("mfe47h6000", "mfe53h8000"):
+            lo, hi, n = high[s]
+            self.assertAlmostEqual(mel(hi) / (n + 1) / w40, 1.0, delta=0.02)
+        # the existing sets keep their files (their values: test_variant_sets)
+        self.assertEqual(
+            [fnp.cnn_mel_path(s).name for s in ("mfe40", "mfe40f200", "mfe40f500")],
+            ["mel40_htk_0_4000.npy", "mel40_htk_200_4000.npy", "mel40_htk_500_4000.npy"],
+        )
+        self.assertEqual(fnp.MEL26_PATH.name, "mel26_htk_0_4000.npy")
+        self.assertEqual(v2.cnn_n_mels("mfe40ms"), 40)
+        with self.assertRaises(ValueError):
+            v2.cnn_n_mels("mfe26")
 
 
 class DecimateTest(unittest.TestCase):

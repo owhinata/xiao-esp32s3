@@ -1,7 +1,7 @@
 """m4_variant.py on synthetic data (the helpers of test_m4_compare; no data/)."""
 
 from __future__ import annotations
-import contextlib, io, tempfile, unittest
+import contextlib, importlib.util, io, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +20,8 @@ from test_m4_compare import (
     production_ok,
 )
 
+HAS_TORCH = importlib.util.find_spec("torch") is not None
+
 
 class ConfigTest(unittest.TestCase):
     def test_only_the_set_changes(self):
@@ -33,7 +35,11 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(mv.variant_config("mfe40"), fixed_eval.M4_CONFIG)
         with self.assertRaises(SystemExit):
             mv.variant_config("mfe26")
-        self.assertEqual(mv.VARIANT_SETS, ("mfe40f200", "mfe40f500"))
+        self.assertEqual(
+            mv.VARIANT_SETS,
+            ("mfe40f200", "mfe40f500", "mfe40h6000", "mfe40h8000",
+             "mfe47h6000", "mfe53h8000"),
+        )
 
     def test_recorded_guards_unchanged(self):
         self.assertTrue(fixed_eval.M4_CONFIG.startswith("set=mfe40 "))
@@ -319,6 +325,52 @@ class VariantExtraRunTest(unittest.TestCase):
         self.assertNotIn("network", "\n".join(base_lines))
         self.assertNotIn("--studio-pos", "\n".join(base_lines))
         self.assertEqual(rows["fixed"].metrics, base_rows["fixed"].metrics)
+
+    @unittest.skipUnless(HAS_TORCH, "torch is not installed")
+    def test_wider_sets_train(self):
+        """The 47- and 53-band sets through the real trainings (one epoch of
+        one batch): --cv with t4mm and a --extra / --test recording of that
+        width, and the final base model, saved and read back with the set's
+        band count (t4mm files of such a set: test_m4_arch)."""
+        def dims(s):
+            return (98, features_np.cnn_n_mels(s))
+
+        def recs(s):
+            ex = fake_recording("studio:x", dims=dims(s), swallows=[2.0, 6.0])
+            te = fake_recording("studio:t", dims=dims(s), false_t=[1.0], seed=1)
+            return ex, te
+
+        fast = (
+            mock.patch.object(compare, "CNN_EPOCHS", 1),
+            mock.patch.object(compare, "CNN_BATCH", 4096),
+        )
+        s = "mfe53h8000"
+        ex, te = recs(s)
+        with production_ok(self.names), fast[0], fast[1]:
+            lines, rows = mv.cv(
+                self.root, s, loader=make_loader(dims=dims(s)), extras=[ex],
+                tests=[te], arch="t4mm", studio_pos=(-0.25, 0.75),
+            )
+        text = "\n".join(lines)
+        self.assertIn(f"set={s} (53 mel bands 0-8000 Hz)", text)
+        self.assertIn("mean of", text)
+        self.assertIsNotNone(rows["fixed"].metrics)
+        s = "mfe47h6000"
+        ex, te = recs(s)
+        out = self.tmp / f"wide-{s}.npz"
+        with production_ok(self.names), fast[0], fast[1]:
+            mv.final(self.root, s, out, loader=make_loader(dims=dims(s)),
+                     extras=[ex])
+        m = m4_infer.load_model(out)
+        self.assertEqual(m["cfg"]["set"], s)
+        self.assertEqual(m["arrays"]["s0/mean"].shape, (47,))
+        p = m4_infer.model_prob(m, te.data.feats.X)
+        self.assertEqual(p.shape, (len(te.data.feats.X),))
+        self.assertTrue(np.isfinite(p).all())
+        # and runs on the device path's Detector with that set's features
+        det = m4_infer.Detector(m)
+        x = np.random.default_rng(0).normal(0, 0.1, 16000)
+        self.assertTrue(0.0 <= det.step(x, 1000)[0] <= 1.0)
 
     def test_fit_score_of_arch(self):
         self.assertEqual(mv._fit_score("base", None, None), (None, None))

@@ -19,21 +19,23 @@ every other file is an unchanged copy.
 
 ## Edited (the experimental CNN feature sets)
 
-The lower edge of the 40 mel bands of the CNN input became a parameter of
-the feature set: `mfe40` (0-4000 Hz, the recorded M4 set, unchanged) and the
-experimental `mfe40f200` (200-4000 Hz) and `mfe40f500` (500-4000 Hz), which
-leave the mains hum below their lower edge out. The recorded M4 configuration, its guards
+The edges and the number of the mel bands of the CNN input became
+parameters of the feature set: `mfe40` (40 bands 0-4000 Hz, the recorded M4
+set, unchanged), the experimental `mfe40f200` (200-4000 Hz) and `mfe40f500`
+(500-4000 Hz), which leave the mains hum below their lower edge out, and
+`mfe40h6000`, `mfe40h8000` (40 bands 0-6000 / 0-8000 Hz), `mfe47h6000` and
+`mfe53h8000` (47 / 53 bands), which reach above 4000 Hz. The recorded M4 configuration, its guards
 (`fixed_eval.py`, the 0037 / 0038 lines) and `m4-0038.npz` are unchanged.
 
 | File | Change |
 |---|---|
-| `analysis/features_np.py` | `CNN_FMIN_HZ` / `CNN_SETS` (set -> lower edge), `mel40_path`, `cnn_mel` (the variants' matrices are read on first use), `mfe(seg, set)`; `mfe40` is `mfe(seg, "mfe40")` with the same values |
-| `analysis/features_v2.py` | `CNN_SETS`; `mfe_one` and `extract_mfe` take the set (default `mfe40`); `mfe_windows` (the CNN input of an in-memory signal, the body of `extract_mfe`) |
+| `analysis/features_np.py` | `CNN_MEL` / `CNN_SETS` (set -> lower edge, upper edge, band count), `mel_path`, `cnn_mel_path`, `cnn_n_mels`, `cnn_mel` (the variants' matrices are read on first use), `mfe(seg, set)` ((98, band count)); `mfe40` is `mfe(seg, "mfe40")` with the same values |
+| `analysis/features_v2.py` | `CNN_SETS`; `mfe_one` and `extract_mfe` take the set (default `mfe40`); `mfe_windows` (the CNN input of an in-memory signal, the body of `extract_mfe`; its width is `cnn_n_mels` of the set) |
 | `analysis/compare.py` | `_extract_fn` reads any of `CNN_SETS` with `extract_mfe` |
-| `analysis/m4_infer.py` | `CNN_SETS`; `parse_config` accepts `set=` any of them for `classifier=cnn`; `Detector` computes the features of the model's set (FEAT, `feat=True`, stays mfe40-only) |
+| `analysis/m4_infer.py` | `CNN_SETS`; `parse_config` accepts `set=` any of them for `classifier=cnn`; `Detector` computes the features of the model's set (FEAT, `feat=True`, stays mfe40-only); `n_mel(set)`, the width of a model file's per-band mean / std |
 | `analysis/m4_compare.py` | `load_all` takes `cnn_set`; the body of `final_model` after its checks is `train_final(root, out, config, ...)` (used by `m4_variant.py`); the read-back message no longer names `M4_CONFIG` |
-| `analysis/make_features_np_consts.py` | `MEL_SPECS` holds the lower edge; it also builds and checks the two variant matrices |
-| `analysis/test_features_np.py` | `ref_mel` takes the lower edge; `MelTest.test_variant_sets` |
+| `analysis/make_features_np_consts.py` | `MEL_SPECS` holds the band count and both edges; it also builds and checks the variants' matrices |
+| `analysis/test_features_np.py` | `ref_mel` takes the lower edge; `MelTest.test_variant_sets`, `MelTest.test_high_sets` |
 | `analysis/test_m4_infer.py` | `DetectorTest.test_variant_sets_use_their_mel_matrix` |
 | `analysis/features_v2.py` (front-end) | `CNN_INPUT_SETS` (`CNN_SETS` and the front-end sets of `mains_spike.py`), `cnn_signal`; `extract_mfe` and `mfe_windows` run a front-end set's front-end over the whole signal first |
 | `analysis/compare.py` (front-end) | `_extract_fn` reads any of `CNN_INPUT_SETS` |
@@ -49,7 +51,7 @@ leave the mains hum below their lower edge out. The recorded M4 configuration, i
 | `analysis/studio.py`, `analysis/test_studio.py` | AudioStudio recordings (16 kHz WAV + marks) as sessions, labels by the application's reading of the marks; tests |
 | `analysis/mains_spike.py`, `analysis/test_mains_spike.py` | the front-end of the set `mfe40ms` (mains-synchronous burst limiter, bounded by the expected burst); tests on synthetic signals |
 | `analysis/test_m4_variant.py` | its tests (synthetic data) |
-| `analysis/mel40_htk_200_4000.npy`, `analysis/mel40_htk_500_4000.npy` | the variants' mel matrices (`make_features_np_consts.py`) |
+| `analysis/mel40_htk_200_4000.npy`, `analysis/mel40_htk_500_4000.npy`, `analysis/mel40_htk_0_6000.npy`, `analysis/mel40_htk_0_8000.npy`, `analysis/mel47_htk_0_6000.npy`, `analysis/mel53_htk_0_8000.npy` | the variants' mel matrices (`make_features_np_consts.py`) |
 | `analysis/models/m4-f200.npz`, `analysis/models/m4-f500.npz` | the variants' final models (sha256 below) |
 | `analysis/models/m4-ms.npz` | the final model of the set `mfe40ms` (sha256 `1fcf4741fc06fa2b...`), trained with earlier constants of the front-end (template rate `ALPHA = 1/16`, and the limit without the bound by the expected burst); `mains_spike.py` now has `ALPHA = 1/8` and `SPREAD`, so the model's training input differs from what the set now computes (not retrained) |
 

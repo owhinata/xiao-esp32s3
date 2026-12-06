@@ -59,7 +59,7 @@ starts a child interpreter with `-I`, which still writes
 
 ```
 cd model
-.venv/bin/python -B -m unittest discover -s analysis   # 429 tests, about 2 minutes
+.venv/bin/python -B -m unittest discover -s analysis   # 452 tests, about 3 minutes
 .venv/bin/python -B -m unittest discover -s tools      # 10 tests
 ```
 
@@ -100,15 +100,24 @@ of the rest (`docs/evaluation.md`, decision 0011).
 
 ## Experimental feature variants
 
-The CNN feature set names the lower edge of its 40 mel bands
-(`features_np.CNN_FMIN_HZ`): `mfe40` is 0-4000 Hz (the M4 set),
-`mfe40f200` is 200-4000 Hz and `mfe40f500` 500-4000 Hz. Framing,
-pre-emphasis, window, FFT, HTK scale, 40 bands, the upper edge 4000 Hz and
-the log are the same; only the mel matrix differs
-(`analysis/mel40_htk_<low>_4000.npy`, built by
-`make_features_np_consts.py`). A model's `config` string names its set
-(`set=mfe40f200 ...`), and `m4_infer` (`Detector`, `model_prob` callers)
-computes that set's features.
+The CNN feature set names the edges and the number of its mel bands
+(`features_np.CNN_MEL`):
+
+| set | bands | range |
+|---|---|---|
+| `mfe40` (the M4 set) | 40 | 0-4000 Hz |
+| `mfe40f200`, `mfe40f500` | 40 | 200 / 500-4000 Hz (the mains hum below left out) |
+| `mfe40h6000`, `mfe40h8000` | 40 | 0-6000 / 0-8000 Hz |
+| `mfe47h6000`, `mfe53h8000` | 47 / 53 | 0-6000 / 0-8000 Hz (about `mfe40`'s band width on the mel scale) |
+
+Framing, pre-emphasis, window, FFT, HTK scale and the log are the same;
+only the mel matrix differs (`analysis/mel<bands>_htk_<low>_<high>.npy`,
+built by `make_features_np_consts.py`). The CNN input is 98 frames x the
+set's band count; every network of `m4_arch.py` averages over frequency, so
+it takes any width, and a saved model's per-band mean / std have the set's
+width. A model's `config` string names its set (`set=mfe40f200 ...`), and
+`m4_infer` (`Detector`, `model_prob` callers) computes that set's features.
+AudioStudio loads models of `mfe40`, `mfe40f200` and `mfe40f500` only.
 
 `analysis/m4_variant.py` runs a variant with the otherwise identical 0038
 configuration (`classifier=cnn seeds=0,1,2 hard_negative=none post=hyst

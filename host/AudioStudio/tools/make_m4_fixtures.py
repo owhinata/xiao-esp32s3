@@ -66,7 +66,7 @@ sys.dont_write_bytecode = True
 SR = 16000
 WINDOW = 16000
 HOP = 4000
-# The experimental CNN sets (features_np.CNN_FMIN_HZ) and their weights in
+# The experimental CNN sets (features_np.CNN_MEL) and their weights in
 # analysis/models/ (model/analysis/m4_variant.py).
 VARIANTS = (("mfe40f200", "m4-f200.npz"), ("mfe40f500", "m4-f500.npz"))
 

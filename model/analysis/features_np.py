@@ -11,8 +11,9 @@
              つなぐと decimate3 の出力の先頭と一致する（遅れは入力 30 サンプル）。
 特徴量（1 窓 = 16000 サンプル、16 kHz）:
   mfe40  対数メル 40 本（0〜4000 Hz）の (98, 40) float32（features_v2.mfe_one）。
-  mfe    CNN の特徴量の組（CNN_FMIN_HZ）ごとの (98, 40) float32。mfe40 と同じ式で、
-         メルの下端だけが組で違う（"mfe40" は mfe40 と同じ値）。
+  mfe    CNN の特徴量の組（CNN_MEL）ごとの (98, n_mels) float32. The same
+         formula as mfe40; only the mel matrix (edges, band count) differs
+         by set ("mfe40" gives the values of mfe40).
   mfe_and_feat  mfe40 と、FEAT の 82 次元（窓ごとの要約。#47、0037 の 4）。
   a52    MFCC 13（メル 26 本、0〜4000 Hz）の平均・最大・標準偏差・デルタの絶対値の
          平均（52 次元。features_v2.a52_segment）。
@@ -51,23 +52,45 @@ N_FRAMES = 1 + (WINDOW_SAMPLES - FRAME_LEN) // FRAME_HOP  # 98
 # (入力チャンネル, 出力チャンネル)。3×3、pad 1。1・2 層目の後に 2×2 の最大値
 CNN_CONV = ((1, 8), (8, 16), (16, 32))
 
-# CNN feature sets: name -> lower edge of the 40 mel bands (Hz). Everything
-# else (framing, pre-emphasis, window, FFT, HTK scale, 40 bands, upper edge
-# A_FMAX_HZ, log) is the same. "mfe40" is the recorded M4 set (0038); the
-# others are experimental variants that leave the hum below their lower edge out.
-CNN_FMIN_HZ = {"mfe40": 0.0, "mfe40f200": 200.0, "mfe40f500": 500.0}
-CNN_SETS = tuple(CNN_FMIN_HZ)
+# CNN feature sets: name -> (lower edge Hz, upper edge Hz, number of mel
+# bands). Everything else (framing, pre-emphasis, window, FFT, HTK scale,
+# log) is the same. "mfe40" is the recorded M4 set (0038); the others are
+# experimental variants: mfe40f200 / mfe40f500 leave the hum below their
+# lower edge out, mfe40h6000 / mfe40h8000 / mfe47h6000 / mfe53h8000 reach
+# above 4000 Hz (47 and 53 bands keep about mfe40's band width on the mel
+# scale).
+CNN_MEL = {
+    "mfe40": (0.0, A_FMAX_HZ, N_MEL_CNN),
+    "mfe40f200": (200.0, A_FMAX_HZ, N_MEL_CNN),
+    "mfe40f500": (500.0, A_FMAX_HZ, N_MEL_CNN),
+    "mfe40h6000": (0.0, 6000.0, 40),
+    "mfe40h8000": (0.0, 8000.0, 40),
+    "mfe47h6000": (0.0, 6000.0, 47),
+    "mfe53h8000": (0.0, 8000.0, 53),
+}
+CNN_SETS = tuple(CNN_MEL)
 
 _HERE = Path(__file__).parent
 
 
-def mel40_path(fmin_hz: float) -> Path:
-    """The .npy of the 40-band mel matrix from fmin_hz to A_FMAX_HZ."""
-    return _HERE / f"mel40_htk_{int(fmin_hz)}_{int(A_FMAX_HZ)}.npy"
+def mel_path(n_mels: int, fmin_hz: float, fmax_hz: float) -> Path:
+    """The .npy of the n_mels-band mel matrix from fmin_hz to fmax_hz."""
+    return _HERE / f"mel{n_mels}_htk_{int(fmin_hz)}_{int(fmax_hz)}.npy"
 
 
-MEL40_PATH = mel40_path(0.0)
-MEL26_PATH = _HERE / "mel26_htk_0_4000.npy"
+def cnn_mel_path(feature_set: str) -> Path:
+    """The .npy of a CNN feature set's mel matrix."""
+    fmin, fmax, n = CNN_MEL[feature_set]
+    return mel_path(n, fmin, fmax)
+
+
+def cnn_n_mels(feature_set: str) -> int:
+    """The number of mel bands (the CNN input width) of a CNN feature set."""
+    return CNN_MEL[feature_set][2]
+
+
+MEL40_PATH = mel_path(N_MEL_CNN, 0.0, A_FMAX_HZ)
+MEL26_PATH = mel_path(N_MEL_A, 0.0, A_FMAX_HZ)
 REF_PATH = _HERE / "features_np_ref.npz"
 
 
@@ -167,16 +190,18 @@ _MEL_BY_SET = {"mfe40": MEL40}
 
 
 def cnn_mel(feature_set: str) -> np.ndarray:
-    """The (40, 257) mel matrix of a CNN feature set. The variants' matrices
-    are read on first use (a device that only runs mfe40 needs only MEL40)."""
-    if feature_set not in CNN_FMIN_HZ:
+    """The (n_mels, 257) mel matrix of a CNN feature set. The variants'
+    matrices are read on first use (a device that only runs mfe40 needs only
+    MEL40)."""
+    if feature_set not in CNN_MEL:
         raise ValueError(
             f"CNN の特徴量の組は {' / '.join(CNN_SETS)} のどれかです: {feature_set!r}"
         )
     m = _MEL_BY_SET.get(feature_set)
     if m is None:
-        m = np.load(mel40_path(CNN_FMIN_HZ[feature_set]), allow_pickle=False)
-        if m.shape != (N_MEL_CNN, N_FFT // 2 + 1) or m.dtype != np.float64:
+        m = np.load(cnn_mel_path(feature_set), allow_pickle=False)
+        shape = (cnn_n_mels(feature_set), N_FFT // 2 + 1)
+        if m.shape != shape or m.dtype != np.float64:
             raise ValueError(f"メル行列の形・型が違います: {feature_set}")
         _MEL_BY_SET[feature_set] = m
     return m
@@ -215,12 +240,12 @@ def mfe40(seg: np.ndarray) -> np.ndarray:
 
 
 def mfe(seg: np.ndarray, feature_set: str) -> np.ndarray:
-    """One window (16000 samples) -> the (98, 40) float32 log-mel values of
-    the CNN feature set (its mel matrix, cnn_mel). All zeros for fewer than
-    16000 samples. mfe(seg, "mfe40") is mfe40(seg)."""
+    """One window (16000 samples) -> the (98, n_mels) float32 log-mel values
+    of the CNN feature set (its mel matrix, cnn_mel). All zeros for fewer
+    than 16000 samples. mfe(seg, "mfe40") is mfe40(seg)."""
     mel = cnn_mel(feature_set)
     if len(seg) < WINDOW_SAMPLES:
-        return np.zeros((N_FRAMES, N_MEL_CNN), dtype=np.float32)
+        return np.zeros((N_FRAMES, mel.shape[0]), dtype=np.float32)
     x = np.asarray(seg[:WINDOW_SAMPLES], dtype=np.float64)
     return logmel(x, mel).astype(np.float32)
 

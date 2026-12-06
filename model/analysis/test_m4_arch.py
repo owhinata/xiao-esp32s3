@@ -15,18 +15,18 @@ CONFIG = fixed_eval.M4_CONFIG
 EXPERIMENTAL = tuple(a for a in m4_arch.ARCHS if a != m4_arch.BASE)
 
 
-def fake_model(arch, seed=0):
+def fake_model(arch, seed=0, n_mels=40):
     rng = np.random.default_rng(seed)
     return compare.CnnModel(
-        mean=rng.normal(0, 0.1, 40), std=1.0 + rng.random(40), pos_weight=1.0,
+        mean=rng.normal(0, 0.1, n_mels), std=1.0 + rng.random(n_mels), pos_weight=1.0,
         params=m4_arch.random_params(arch, rng), sessions=("a",), n_fit_rows=1,
     )
 
 
-def session(name, n=24, swallows=(2.0,), seed=0):
+def session(name, n=24, swallows=(2.0,), seed=0, n_mels=40):
     rng = np.random.default_rng(seed)
     t = 0.25 * np.arange(n)
-    X = rng.normal(0, 1, (n, 98, 40)).astype(np.float32)
+    X = rng.normal(0, 1, (n, 98, n_mels)).astype(np.float32)
     feats = features.WindowFeatures(session=name, t_start_s=t, X=X, valid=np.ones(n, bool))
     return train_eval.SessionData(
         name=name, feats=feats, swallows=list(swallows), t0_s=0.0,
@@ -118,6 +118,32 @@ class TorchTest(unittest.TestCase):
         Z = ((data[0].feats.X - m.mean) / m.std).astype(np.float32)
         np.testing.assert_allclose(sc.prob, m4_arch.forward("tcmm", m.params, Z), atol=1e-12)
 
+    def test_other_band_counts(self):
+        """base and t4mm on 47- and 53-band input (mfe47h6000, mfe53h8000):
+        the numpy forward agrees with PyTorch, and one training epoch gives
+        the per-band mean / std of that width."""
+        rng = np.random.default_rng(7)
+        for n in (47, 53):
+            Z = rng.normal(0, 1, (3, 98, n)).astype(np.float32)
+            data = [session("a", n_mels=n), session("b", seed=1, swallows=(1.0, 3.5), n_mels=n)]
+            for arch in ("base", "t4mm"):
+                with self.subTest(n=n, arch=arch):
+                    torch = compare._torch_setup(0)
+                    net = m4_arch.make_net(torch, arch)
+                    p = m4_arch.random_params(arch, rng)
+                    net.load_state_dict({k: torch.from_numpy(v) for k, v in p.items()})
+                    net.eval()
+                    with torch.no_grad():
+                        want = torch.sigmoid(net(torch.from_numpy(Z))).numpy()
+                    np.testing.assert_allclose(m4_arch.forward(arch, p, Z), want, atol=1e-5)
+                    with mock.patch.object(compare, "CNN_EPOCHS", 1):
+                        m = m4_arch.arch_fit(arch)(data, "w", 0)
+                    self.assertEqual((m.mean.shape, m.std.shape), ((n,), (n,)))
+                    self.assertEqual({k: v.shape for k, v in m.params.items()},
+                                     m4_arch.shapes(arch))
+                    sc = m4_arch.arch_score(arch)(m, data[0])
+                    self.assertTrue(np.isfinite(sc.prob).all())
+
     def test_torch_prob_of_arch(self):
         import m4_shift
 
@@ -182,6 +208,28 @@ class SaveLoadTest(unittest.TestCase):
                 np.testing.assert_allclose(m4_arch.model_prob(m, X), want, atol=1e-12)
                 with self.assertRaises(ValueError):
                     m4_infer.load_model(out)  # not for the device path
+
+    def test_round_trip_other_band_counts(self):
+        """A t4mm (or base) file of a set with another band count keeps the
+        set's width in mean / std; the wrong width is refused."""
+        rng = np.random.default_rng(8)
+        for s, n in (("mfe47h6000", 47), ("mfe53h8000", 53), ("mfe40h8000", 40)):
+            cfg = CONFIG.replace("set=mfe40 ", f"set={s} ")
+            for arch in ("t4mm", "base"):
+                with self.subTest(s=s, arch=arch):
+                    models = {k: fake_model(arch, k, n_mels=n) for k in (0, 1, 2)}
+                    out = self.tmp / f"{s}-{arch}.npz"
+                    m4_arch.save_model(out, m4_arch.arch_config(cfg, arch), models)
+                    m = m4_arch.load_model(out)
+                    self.assertEqual((m["arch"], m["cfg"]["set"]), (arch, s))
+                    self.assertEqual(m["arrays"]["s1/std"].shape, (n,))
+                    X = rng.normal(0, 1, (4, 98, n)).astype(np.float32)
+                    self.assertEqual(m4_arch.model_prob(m, X).shape, (4,))
+                    if n != 40:
+                        wrong = {k: fake_model(arch, k) for k in (0, 1, 2)}
+                        with self.assertRaises(SystemExit):
+                            m4_arch.save_model(self.tmp / "w.npz",
+                                               m4_arch.arch_config(cfg, arch), wrong)
 
     def test_base_file(self):
         models = {s: fake_model("base", s) for s in (0, 1, 2)}

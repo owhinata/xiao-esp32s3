@@ -144,7 +144,7 @@ class Windows:
     phase: np.ndarray  # offset HOP_S * phase / k
     k: int
     valid: np.ndarray
-    X: np.ndarray  # (n, 98, 40) float32
+    X: np.ndarray  # (n, 98, n_mels) float32
     labels: np.ndarray
 
 
@@ -165,7 +165,7 @@ def session_windows(x, sample_t, t_lo, t_hi, k, swallows, feature_set, name,
     lo, hi = features_v2._session_bounds(x, sample_t, grid_idx, t_hi)
     y, base = features_v2.cnn_signal(x, feature_set)
     rows = np.flatnonzero(sel)
-    M = np.zeros((len(rows), 98, features_v2.N_MEL_CNN), dtype=np.float32)
+    M = np.zeros((len(rows), 98, features_v2.cnn_n_mels(base)), dtype=np.float32)
     for j, r in enumerate(rows):
         a, b = features_v2.segment_bounds(idx[r], 1.0, lo, hi)
         M[j] = features_v2.mfe_one(y[a:b], base)
@@ -181,7 +181,7 @@ def recording_windows(x, k, swallows, feature_set, name) -> Windows:
         raise ValueError(f"k must divide {studio.HOP_SAMPLES}: {k}")
     y, base = features_v2.cnn_signal(x, feature_set)
     starts = np.arange(0, len(y) - studio.WINDOW_SAMPLES + 1, step, dtype=np.int64)
-    M = np.zeros((len(starts), 98, features_v2.N_MEL_CNN), dtype=np.float32)
+    M = np.zeros((len(starts), 98, features_v2.cnn_n_mels(base)), dtype=np.float32)
     for j, s in enumerate(starts):
         M[j] = features_v2.mfe_one(y[s : s + studio.WINDOW_SAMPLES], base)
     t = starts / studio.SR
@@ -290,7 +290,7 @@ def shift_fit(store: ShiftStore):
         opt = torch.optim.Adam(net.parameters(), lr=compare.CNN_LR)
         g = torch.Generator().manual_seed(seed)
         rng = np.random.default_rng(seed)
-        buf = np.empty((compare.CNN_BATCH, 98, features_v2.N_MEL_CNN), np.float32)
+        buf = np.empty((compare.CNN_BATCH, 98, len(mean)), np.float32)
         per_epoch = 0
         net.train()
         for _ in range(spec.epochs):

@@ -27,7 +27,7 @@ public sealed record M4Config(
 
     /// <summary>
     /// The CNN feature sets and the lower edge (Hz) of their 40 mel bands
-    /// (features_np.CNN_FMIN_HZ): <c>mfe40</c>, the recorded detector's, and
+    /// (features_np.CNN_MEL): <c>mfe40</c>, the recorded detector's, and
     /// the experimental variants that leave the mains hum below their lower edge out. They
     /// differ only in the mel matrix; the upper edge is 4000 Hz for all.
     /// </summary>

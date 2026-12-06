@@ -1,9 +1,12 @@
 """Experimental variants of the M4 detector: the recorded configuration of
 docs/decisions/0038 (fixed_eval.M4_CONFIG) with only the CNN feature set
-changed. The variants raise the lower edge of the 40 mel bands so that the
-mains-hum region is not an input (features_np.CNN_FMIN_HZ: mfe40f200 from
-200 Hz, mfe40f500 from 500 Hz; same framing, pre-emphasis, window, FFT, HTK
-scale, 40 bands, upper edge 4000 Hz and log as mfe40).
+changed. The variants change only the mel matrix (features_np.CNN_MEL; same
+framing, pre-emphasis, window, FFT, HTK scale and log as mfe40): mfe40f200 /
+mfe40f500 raise the lower edge of the 40 bands to 200 / 500 Hz so that the
+mains-hum region is not an input; mfe40h6000 / mfe40h8000 (40 bands) and
+mfe47h6000 / mfe53h8000 (47 / 53 bands, about mfe40's band width on the mel
+scale) reach from 0 Hz to 6000 / 8000 Hz. The CNN's input width is the
+set's band count (every m4_arch network averages over frequency).
 
 This is not the recorded M4 result and does not change it: fixed_eval's
 constants, the 0037 / 0038 lines and m4_compare.py / m4_final_eval.py are
@@ -350,10 +353,10 @@ def cv(root: Path, feature_set: str, fit=None, score=None, loader=None,
         ),
         "grid": mc.make_row("C4", "P2", scored, label="rule's point"),
     }
-    fmin = features_np.CNN_FMIN_HZ.get(feature_set)
+    mel = features_np.CNN_MEL.get(feature_set)
     lines = [
         f"## Cross-validation C4 x P2, set={feature_set}"
-        + (f" (lower mel edge {fmin:.0f} Hz)" if fmin is not None else ""),
+        + (f" ({mel[2]} mel bands {mel[0]:.0f}-{mel[1]:.0f} Hz)" if mel else ""),
         "",
         f"- training side: {len(names)} sessions (M4_EXPECTED_TRAIN); "
         f"folds by collection day: {', '.join(folds)}",

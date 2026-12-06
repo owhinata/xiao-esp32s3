@@ -30,8 +30,9 @@ import features_np, led_rule, postprocess
 HN_WEIGHT = 3.0  # hard negative の窓の損失の重み（探索しない）
 CNN_SET = "mfe40"
 # CNN sets a configuration may name: mfe40 (0038) and the experimental
-# variants with a higher lower mel edge (features_np.CNN_FMIN_HZ). The model's
-# config string names its set, so inference uses that set's mel matrix.
+# variants with other mel edges or band counts (features_np.CNN_MEL). The
+# model's config string names its set, so inference uses that set's mel
+# matrix, and the per-band mean / std of the model file have its band count.
 CNN_SETS = features_np.CNN_SETS
 # Experimental front-end sets (mains_spike.FRONT_SETS): the CNN input is the
 # log-mel of the base set computed after a front-end that runs on the 16 kHz
@@ -67,6 +68,13 @@ CNN_SHAPES = {
     "fc.bias": (1,),
 }
 N_MEL = features_np.N_MEL_CNN
+
+
+def n_mel(feature_set: str) -> int:
+    """The mel band count of a CNN set (a front-end set's base is mfe40)."""
+    return features_np.cnn_n_mels(feature_set) if feature_set in CNN_SETS else N_MEL
+
+
 N_LR = 4 * features_np.N_MFCC  # 52
 MODEL_FORMAT = 1
 
@@ -162,8 +170,8 @@ def _expected_keys(cfg: dict) -> dict:
     for s in cfg["seeds"]:
         for k, shp in CNN_SHAPES.items():
             keys[f"s{s}/{k}"] = (shp, "f4")
-        keys[f"s{s}/mean"] = ((N_MEL,), "f8")
-        keys[f"s{s}/std"] = ((N_MEL,), "f8")
+        keys[f"s{s}/mean"] = ((n_mel(cfg["set"]),), "f8")
+        keys[f"s{s}/std"] = ((n_mel(cfg["set"]),), "f8")
     return keys
 
 
@@ -204,7 +212,7 @@ def load_model(path: Path) -> dict:
 
 
 def model_prob(model: dict, X: np.ndarray) -> np.ndarray:
-    """窓ごとの確率。CNN は X (n, 98, 40) の対数メル、LR は X (n, 52) の a52。
+    """窓ごとの確率。CNN は X (n, 98, n_mel) の対数メル、LR は X (n, 52) の a52。
     種が複数なら確率の算術平均（5.2）。numpy と features_np だけで計算する。"""
     cfg, a = model["cfg"], model["arrays"]
     X = np.asarray(X)

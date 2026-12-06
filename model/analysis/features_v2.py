@@ -101,8 +101,8 @@ WINDOW_SAMPLES = features.WINDOW_SAMPLES  # 16000（判定の窓 1.0 秒）
 MW_LENGTHS_S = (0.5, 1.0, 2.0)
 FEATURE_SETS = ("base15", "a52", "base15_mw", "a52_mw")
 CNN_SET = "mfe40"
-# CNN sets: mfe40 and the experimental variants with a higher lower mel edge
-# (features_np.CNN_FMIN_HZ)
+# CNN sets: mfe40 and the experimental variants with other mel edges or band
+# counts (features_np.CNN_MEL)
 CNN_SETS = features_np.CNN_SETS
 # CNN input sets: CNN_SETS and the experimental front-end sets
 # (mains_spike.FRONT_SETS: a front-end over the whole 16 kHz signal, then the
@@ -222,7 +222,8 @@ def a52_segment(x: np.ndarray) -> np.ndarray:
 def mfe_one(seg: np.ndarray, feature_set: str = CNN_SET) -> np.ndarray:
     """判定の窓の波形（16000 サンプル）→ 対数メル 40 本 (98, 40) float32。
     16000 に満たなければ全部 0（features_np.mfe40）。feature_set picks the CNN
-    set (features_np.mfe); the default is mfe40."""
+    set (features_np.mfe; (98, n_mels) for a set with another band count);
+    the default is mfe40."""
     if feature_set == CNN_SET:
         return features_np.mfe40(seg)
     return features_np.mfe(seg, feature_set)
@@ -312,8 +313,8 @@ def extract(session_dir: Path, feature_set: str) -> features.WindowFeatures:
 
 
 def extract_mfe(session_dir: Path, feature_set: str = CNN_SET) -> tuple:
-    """CNN の入力: (t_start_s, M (n, 98, 40) float32, valid)。feature_set is
-    one of CNN_INPUT_SETS (default mfe40)."""
+    """CNN の入力: (t_start_s, M (n, 98, n_mels) float32, valid)。feature_set
+    is one of CNN_INPUT_SETS (default mfe40; n_mels is cnn_n_mels of it)."""
     if feature_set not in CNN_INPUT_SETS:
         raise ValueError(f"CNN の特徴量の組ではありません: {feature_set!r}")
     x, sample_t, t_start, start_idx, valid, _, t1 = features._throat_windows(
@@ -324,13 +325,13 @@ def extract_mfe(session_dir: Path, feature_set: str = CNN_SET) -> tuple:
 
 
 def mfe_windows(x, sample_t, start_idx, t1_s, feature_set: str = CNN_SET):
-    """The CNN input M (n, 98, 40) float32 of the windows start_idx of an
+    """The CNN input M (n, 98, n_mels) float32 of the windows start_idx of an
     in-memory 16 kHz signal x (the session's, from features._throat_windows),
     with the same bounds as extract_mfe. A front-end set runs its front-end
     over the whole signal first (cnn_signal)."""
     lo, hi = _session_bounds(x, sample_t, start_idx, t1_s)
     x, base = cnn_signal(x, feature_set)
-    M = np.zeros((len(start_idx), 98, N_MEL_CNN), dtype=np.float32)
+    M = np.zeros((len(start_idx), 98, cnn_n_mels(base)), dtype=np.float32)
     for k, i in enumerate(start_idx):
         a, b = segment_bounds(i, 1.0, lo, hi)
         M[k] = mfe_one(x[a:b], base)
@@ -346,6 +347,16 @@ def cnn_signal(x, feature_set: str) -> tuple:
     if feature_set in mains_spike.FRONT_SETS:
         return mains_spike.apply(x), mains_spike.FRONT_SETS[feature_set]
     raise ValueError(f"not a CNN input set: {feature_set!r}")
+
+
+def cnn_n_mels(feature_set: str) -> int:
+    """The CNN input width (mel bands) of a CNN input set (a front-end set
+    has its base set's width)."""
+    if feature_set in mains_spike.FRONT_SETS:
+        feature_set = mains_spike.FRONT_SETS[feature_set]
+    if feature_set not in CNN_SETS:
+        raise ValueError(f"not a CNN input set: {feature_set!r}")
+    return features_np.cnn_n_mels(feature_set)
 
 
 # --- 小さな CNN の numpy の順伝播（docs/decisions/0033。学習は compare.py） ---

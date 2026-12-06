@@ -231,7 +231,7 @@ def load(spec: Spec | str, feature_set: str, pos=DEFAULT_POS_S) -> Recording:
         raise SystemExit(f"{spec.name}: range outside the recording")
     y, base = features_v2.cnn_signal(x, feature_set)
     starts = window_starts(len(y), a, b)
-    M = np.zeros((len(starts), 98, features_v2.N_MEL_CNN), dtype=np.float32)
+    M = np.zeros((len(starts), 98, features_v2.cnn_n_mels(base)), dtype=np.float32)
     for k, s in enumerate(starts):
         M[k] = features_v2.mfe_one(y[s : s + WINDOW_SAMPLES], base)
     t_start = starts / SR
