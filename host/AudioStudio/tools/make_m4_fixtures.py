@@ -53,6 +53,18 @@ Files written to --out:
                     (m4_arch.model_prob) of the reference signal, of the
                     synthetic windows of m4_windows.npz and of every window
                     of the stream of m4_stream.npz.
+  m4_h100m3.npz     the stream of m4_stream.npz at the form h100m3 of
+                    zaitaku-mealpace's device (a hop of 1600 samples, the
+                    causal mean of the last 3 window probabilities before
+                    the post-processing, a green hold of 1900 ms):
+                    Detector(hop_s=0.1, mean_n=3, led_hold_ms=1900) of
+                    m4-0038.npz gives the probability (before the mean),
+                    positive and LED of every window, causal_mean the mean;
+                    and, when m4_arch.py and analysis/models/m4-t4mm-4.npz
+                    are there, the same for that model (the device's), its
+                    probabilities from m4_arch.model_prob through
+                    causal_mean, PostStepper(hop_s=0.1) and
+                    LedStepper(hold_ms=1900).
 """
 
 import argparse
@@ -66,6 +78,11 @@ sys.dont_write_bytecode = True
 SR = 16000
 WINDOW = 16000
 HOP = 4000
+# The form h100m3 (zaitaku-mealpace device/unoq/detector.py, trial_params).
+H100_HOP = 1600
+H100_HOP_MS = 100
+H100_MEAN_N = 3
+H100_HOLD_MS = 2000 - H100_HOP_MS
 # The experimental CNN sets (features_np.CNN_MEL) and their weights in
 # analysis/models/ (model/analysis/m4_variant.py).
 VARIANTS = (("mfe40f200", "m4-f200.npz"), ("mfe40f500", "m4-f500.npz"))
@@ -507,6 +524,44 @@ def main():
         written.append(
             f"t4mm (stream probabilities {s_p.min():.3f} to {s_p.max():.3f}, "
             f"windows {w_p.min():.3f} to {w_p.max():.3f})")
+
+    # (h) the form h100m3, on the stream of (c).
+    k_h = 1 + (n - WINDOW) // H100_HOP
+    segs_h = [
+        (stream[k * H100_HOP : k * H100_HOP + WINDOW] / 32768.0).astype(np.float32)
+        for k in range(k_h)
+    ]
+    d_h = m4.Detector(model, hop_s=H100_HOP_MS / 1000, mean_n=H100_MEAN_N, led_hold_ms=H100_HOLD_MS)
+    rows_h = [d_h.step(seg, k * H100_HOP_MS)[:3] for k, seg in enumerate(segs_h)]
+    prob_h = np.array([r[0] for r in rows_h], dtype=np.float64)
+    h100 = {
+        "prob": prob_h,
+        "mean": post.causal_mean(prob_h, H100_MEAN_N),
+        "positive": np.array([r[1] for r in rows_h], dtype=np.int64),
+        "led": np.array([r[2] for r in rows_h], dtype=np.int64),
+    }
+    t4mm_path = mealpace / "analysis" / "models" / "m4-t4mm-4.npz"
+    if (mealpace / "analysis" / "m4_arch.py").exists() and t4mm_path.exists():
+        import m4_arch
+
+        tm4 = m4_arch.load_model(t4mm_path)
+        tcfg = tm4["cfg"]
+        X_h = np.stack([fnp.mfe40(seg) for seg in segs_h])
+        tp = m4_arch.model_prob(tm4, X_h).astype(np.float64)
+        tq = post.causal_mean(tp, H100_MEAN_N)
+        ps_h = post.PostStepper(tcfg["enter"], tcfg["exit"], tcfg["cap_s"], tcfg["refractory_s"],
+                                hop_s=H100_HOP_MS / 1000)
+        ls_h = led.LedStepper(hold_ms=H100_HOLD_MS)
+        tpos = [ps_h.step(q_, True, k * (H100_HOP_MS / 1000)) for k, q_ in enumerate(tq)]
+        h100.update({
+            "t4mm_prob": tp,
+            "t4mm_mean": tq,
+            "t4mm_positive": np.array(tpos, dtype=np.int64),
+            "t4mm_led": np.array([ls_h.step(k * H100_HOP_MS, q_) for k, q_ in enumerate(tpos)], dtype=np.int64),
+        })
+        written.append(f"h100m3 m4-t4mm-4 ({sum(tpos)} positive windows)")
+    np.savez_compressed(out / "m4_h100m3.npz", **h100)
+    written.append(f"h100m3 m4-0038 ({k_h} windows, {int(h100['positive'].sum())} positive)")
 
     print(
         f"variants: {', '.join(written) or 'none'}", file=sys.stderr)

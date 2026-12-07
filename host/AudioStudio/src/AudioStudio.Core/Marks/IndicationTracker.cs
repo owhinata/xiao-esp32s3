@@ -7,7 +7,9 @@ namespace AudioStudio.Core.Marks;
 /// Turns the M4 detector's windows of the live stream into indication marks
 /// of a recording: one per run of positive windows, at the centre of the
 /// run's first window (the time the list of indications shows), with the
-/// highest probability of the run's windows. The mark is written when the
+/// highest probability the thresholds saw in the run's windows
+/// (<see cref="M4Step.Mean"/>: the window's own in the 250 ms form, the
+/// mean of the last windows in a form with a mean). The mark is written when the
 /// run starts and written again with its highest probability when the run
 /// ends. A run that started before the recording is left out.
 /// </summary>
@@ -50,16 +52,16 @@ public sealed class IndicationTracker
             long centre = w.Start + M4Model.WindowSamples / 2;
             if (_timeline.ToWav(centre) is long wav && wav >= 0)
             {
-                _peak = w.Step.Probability;
+                _peak = w.Step.Mean;
                 _peakSaved = true;
                 _open = _log.AddIndication(wav, _peak);
             }
         }
         else if (w.Step.Positive && _open is int open)
         {
-            if (w.Step.Probability > _peak)
+            if (w.Step.Mean > _peak)
             {
-                _peak = w.Step.Probability;
+                _peak = w.Step.Mean;
                 _peakSaved = false;
                 _log.SetProbability(open, _peak, save: false);
             }

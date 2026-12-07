@@ -286,8 +286,21 @@ device is not a medical device and does not detect or diagnose aspiration.
 What it computes, with the same arithmetic as that repository's Python code
 (`analysis/m4_infer.py`, `features_np.py`, `postprocess.py`, `led_rule.py`):
 
-- **Windows**: 16000 samples (1.0 s) every 4000 samples (0.25 s); window k
-  starts 4000·k samples after the start of its stretch. A file is one
+- **Form**: the detector runs in one of two forms, chosen with **Form**
+  (below):
+
+  | Form | Hop (window start to window start) | What the thresholds see | Green hold of the LED |
+  | --- | --- | --- | --- |
+  | `h250` (**250 ms**, the default) | 4000 samples (0.25 s) | the window's own probability | 1.75 s |
+  | `h100m3` | 1600 samples (0.1 s) | the mean of the last 3 windows' probabilities | 1.9 s |
+
+  `h250` is the form the recordings and the numbers of M4 were made with.
+  `h100m3` is the form zaitaku-mealpace's device runs (`device/unoq/detector.py
+  --variant h100m3`, which that device accepts only with `m4-t4mm-4.npz`);
+  the form is not tied to the weights file here, so any M4 model runs in
+  either.
+- **Windows**: 16000 samples (1.0 s) every hop of the form; window k starts
+  k hops after the start of its stretch. A file is one
   stretch from its first sample. On the live stream a stretch starts with a
   new connection or a new stream on the board (the yellow line in the
   waveform), where the detector starts afresh; a window of the stretch before
@@ -307,19 +320,27 @@ What it computes, with the same arithmetic as that repository's Python code
   after the third convolution a 2×2 max pooling and a 3×3 convolution of 32
   channels with ReLU, then the mean over frequency, and per channel the mean
   and the maximum over time (64 values) into the fully connected output.
+- **Mean** (`h100m3`): the thresholds see the causal mean of the
+  probabilities of the last 3 windows (`postprocess.CausalMean`); at the
+  start of a stretch, the mean of the windows there are so far. In `h250`
+  they see the window's own probability.
 - **Post-processing**: hysteresis (a run starts at a probability of at least
   **enter** and goes on while it is at least **exit**), a refractory period
   (a run that starts within 0.5 s of the last window of the run before is
-  suppressed) and a cap on a run's length, as the configuration in the
-  weights file sets them; the windows of a run that is not suppressed are the
-  positive windows. Each run of positive windows is one swallow indication.
+  suppressed; in seconds, at either hop) and a cap on a run's length (in
+  seconds, a whole number of hops), as the configuration in the weights file
+  sets them; the windows of a run that is not suppressed are the positive
+  windows. Each run of positive windows is one swallow indication.
 - **LED**: green (**swallow indication**) while the window starts at most
-  1.75 s after the start of the last positive window, otherwise yellow
+  the form's green hold (1.75 s or 1.9 s: 2 s less one hop) after the start
+  of the last positive window, otherwise yellow
   (**running**); off when no window came for a second (the live stream
   stopped).
 - **Lost samples**: a window that overlaps lost samples (shaded red in the
   waveform) is not valid: it is not run, it ends a run and cannot start one,
-  and the trace has no probability there.
+  and the trace has no probability there. In `h100m3` it adds nothing to
+  the mean, and the mean starts afresh after it, as at the start of a
+  stretch (the device runs every window, so this case does not arise there).
 - **Spike filter** (off unless switched on): the detector's windows are
   taken from the output of `MainsSpike`, the front-end of
   `model/analysis/mains_spike.py` (set `mfe40ms` there), instead of the raw
@@ -343,25 +364,29 @@ What it computes, with the same arithmetic as that repository's Python code
 Every window is run, in order: the post-processing needs each one. On the
 live stream the detector runs on its own thread as samples come, also while
 a file is shown; if it falls
-behind, the status line says by how many windows (from 4 on), and windows
-whose samples left the live buffer (about 2 minutes) before it reached them
-are counted as not valid. A window takes about 6 ms in the Release build
-and 50 ms in the Debug build (one thread, AMD Ryzen 7 8840U); with a t4mm
-model about 1.4 times as long. A file is run
-in the background, batches of windows in parallel.
+behind, the status line says by how many windows (once they span 1 s),
+and windows whose samples left the live buffer (about 2 minutes) before it
+reached them are counted as not valid. A window takes about 4 to 5 ms in
+the Release build and 40 to 50 ms in the Debug build (one thread, AMD Ryzen
+7 8840U; the t4mm network the longer), so the 10 windows per second of
+`h100m3` take about 5 % of a core (half a core in the Debug build). A file
+is run in the background, batches of windows in parallel.
 
-The **Step** and **Window** fields show the detector's fixed 0.25 s and
-1.0 s. **Spike filter** below them switches the filter (remembered); the
-detector then starts again with or without it: on the live stream from the
-newest complete window, and over the whole of an opened file, so the same
-recording can be compared with and without the filter. The filter follows
-50 Hz mains, or 60 Hz with `--mains 60` (or `MainsHz` in the settings
-file). Below the button:
+**Form** chooses the form (remembered; `M4Form` in the settings file, `h250`
+or `h100m3`). The **Step** and **Window** fields show the form's hop and
+the fixed 1.0 s. **Spike filter** below them switches the filter
+(remembered). Changing either starts the detector again: on the live stream
+from the newest complete window, and over the whole of an opened file, so
+the same recording can be compared in both forms and with and without the
+filter. The spike filter works in samples and seconds and is the same in
+both forms. It follows 50 Hz mains, or 60 Hz with `--mains 60` (or
+`MainsHz` in the settings file). Below the button:
 
 - the LED as the device shows it: **running** (yellow) or **swallow
   indication** (green), for the newest window (live) or the last window in
   view (file);
-- the last window's probability, the number of swallow indications in view
+- the last window's probability (in `h100m3` also the mean of 3 that the
+  thresholds saw), the number of swallow indications in view
   and since the start of the live stream (or in the file), and the time since
   the last one (live) or of the last one in view (file);
 - for a file, the list of its swallow indications (the centre of the first
@@ -369,13 +394,19 @@ file). Below the button:
 - the weights file, its configuration string, the detector's input (`none`
   or the spike filter with its mains frequency), the feature set with its
   mel bands and mel matrix file, the network for a t4mm model (`network
-  t4mm: ...`), and the time per window.
+  t4mm: ...`), the form (`form h100m3: step 1600 samples ...`), and the
+  time per window. When an opened file's `setup` rows name another form
+  than the one that ran, the message line after the run says so.
 
-Under the spectrogram the **probability trace** shows each window's
-probability over the 0.25 s around the window's centre, so that the windows
-tile the time axis and line up with the sound they hold: dashed lines at
-enter (0.85) and exit (0.65) from the configuration, green bands for the
-positive windows, red bands for windows that were not valid.
+Under the spectrogram the **probability trace** shows, for each window, the
+value the thresholds saw: the window's own probability in `h250` (labelled
+`prob`), the mean of the last 3 windows in `h100m3` (labelled `mean`), so
+the trace crosses the enter and exit lines where the windows turn positive
+and negative. Each window is drawn over one hop around its centre (0.25 s
+or 0.1 s), so that the windows tile the time axis and line up with the sound
+they hold: dashed lines at enter (0.85) and exit (0.65) from the
+configuration, green bands for the positive windows, red bands for windows
+that were not valid.
 
 The files, in `models/`:
 
@@ -447,7 +478,14 @@ the detector without the filter). From `analysis/m4_arch.py` it writes
 random weights (not trained; the normalisation of `m4-0038.npz`), and
 `m4_t4mm.npz`, its probabilities (each seed and the ensemble,
 `m4_arch.model_prob`) of the reference signal, the synthetic windows and
-the stream's windows, compared within 1e-5:
+the stream's windows, compared within 1e-5. `m4_h100m3.npz` is the same
+stream in the form `h100m3`: the probability (before the mean), the mean,
+positive and LED of every window from `m4_infer.Detector(hop_s=0.1,
+mean_n=3, led_hold_ms=1900)` with `m4-0038.npz`, and from
+`m4-t4mm-4.npz` (its probabilities from `m4_arch.model_prob` through
+`postprocess.causal_mean`, `PostStepper(hop_s=0.1)` and
+`LedStepper(hold_ms=1900)`); the probabilities and means are compared
+within 1e-5, positive and LED exactly:
 
 ```bash
 ../../model/.venv/bin/python tools/make_m4_fixtures.py \
@@ -540,23 +578,24 @@ While recording, the user leaves marks: timed notes beside the WAV file.
 - The detector's indications are kept as well, without a key: kind
   `indication`, at the time of the indication (the centre of its first
   positive window, as the list of indications shows it), with the highest
-  probability of its positive windows, so the notes can be read against
+  value the thresholds saw in its positive windows (the probability in
+  `h250`, the mean of 3 in `h100m3`), so the notes can be read against
   what was shown. They are the indications of the detector as it ran, so
-  they depend on the model and on the **Spike filter** switch at the time
-  (the `setup` rows below say which). Switching either during a
+  they depend on the model, the **Form** and the **Spike filter** switch at
+  the time (the `setup` rows below say which). Changing any during a
   recording ends an open indication there. An indication that started before the recording is left
   out. Only the M4 detector gives indications; with an ONNX model no
   `indication` rows are written (its classes have no indication).
 - The detector setup is kept as well: kind `setup`, a row at the start of
   the recording and one each time the setup changes during it (a model
-  loaded, replaced or unloaded, a model that failed to load, **Spike
-  filter** switched), at the samples written at that moment (as for a
-  user's mark); a change that leaves the setup as it was writes no row.
-  The text is one line of space-separated `key=value` fields, always these
-  three in this order:
+  loaded, replaced or unloaded, a model that failed to load, **Form**
+  changed, **Spike filter** switched), at the samples written at that
+  moment (as for a user's mark); a change that leaves the setup as it was
+  writes no row. The text is one line of space-separated `key=value`
+  fields, always these four in this order:
 
   ```
-  model=m4-0038.npz spike_filter=on mains=50
+  model=m4-t4mm-4.npz spike_filter=on mains=50 form=h100m3
   ```
 
   `model` is the file name of the model loaded (no directory), `-` when
@@ -564,7 +603,9 @@ While recording, the user leaves marks: timed notes beside the WAV file.
   as `%XX` of their UTF-8 bytes, so no value holds a space. `spike_filter`
   is the switch (`on`, `off`; it acts on the M4 detector only) and `mains`
   the mains frequency in Hz that the filter follows (written also while it
-  is off). The indications from a `setup` row up to the next one are those
+  is off). `form` is the form of the M4 detector, `h250` or `h100m3`
+  (written also for an ONNX model or none); a row without it, written
+  before there were forms, means `h250`. The indications from a `setup` row up to the next one are those
   of its setup; the new detector starts at the newest complete window, so
   its first indication can lie a little before the row (an indication's
   time is the centre of a window that was already complete).
@@ -585,7 +626,7 @@ While recording, the user leaves marks: timed notes beside the WAV file.
 
   ```csv
   sample,seconds,kind,probability,text
-  0,0.000,setup,,model=m4-0038.npz spike_filter=off mains=50
+  0,0.000,setup,,model=m4-0038.npz spike_filter=off mains=50 form=h250
   16000,1.000,swallow,,
   52000,3.250,indication,0.9731,
   60800,3.800,false,,"coughed, did not swallow"

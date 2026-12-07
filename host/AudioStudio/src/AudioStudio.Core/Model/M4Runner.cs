@@ -8,12 +8,13 @@ namespace AudioStudio.Core.Model;
 /// <param name="Start">The source position of the window's first sample.</param>
 /// <param name="Rise">The first positive window of a run: one swallow indication.</param>
 /// <param name="Lagged">Not valid because its samples had left the live ring before the detector reached them.</param>
-public sealed record M4Window(long Start, M4Step Step, bool Rise, bool Lagged)
+/// <param name="Form">The form the detector ran in.</param>
+public sealed record M4Window(long Start, M4Step Step, bool Rise, bool Lagged, M4Form Form)
 {
     public long End => Start + M4Model.WindowSamples;
-    /// <summary>The 0.25 s around the window's centre, where the views draw the window.</summary>
-    public long DrawFrom => Start + (M4Model.WindowSamples - M4Model.HopSamples) / 2;
-    public long DrawTo => DrawFrom + M4Model.HopSamples;
+    /// <summary>One hop around the window's centre, where the views draw the window: the windows tile the axis.</summary>
+    public long DrawFrom => Start + (M4Model.WindowSamples - Form.HopSamples) / 2;
+    public long DrawTo => DrawFrom + Form.HopSamples;
 }
 
 /// <summary>The windows of an M4 runner in the order of their positions, read by any thread.</summary>
@@ -114,7 +115,8 @@ public sealed class M4History
 /// <summary>
 /// Runs the M4 detector over a sample source on a thread of its own, every
 /// window in order (the post-processing needs each one): window k of a
-/// stretch starts k x 4000 samples after the stretch's first sample. A
+/// stretch starts k hops of the form (<see cref="M4Form"/>) after the
+/// stretch's first sample. A
 /// stretch is a file from its start, or the live stream from the start of
 /// a new stream (a <see cref="MarkerKind.NewStream"/> marker: a new
 /// connection, or a new stream on the board), where the detector starts
@@ -144,6 +146,7 @@ public sealed class M4Runner
     public const int LivePrimeSamples = 2 * M4Model.SampleRate;
 
     private readonly M4Model _model;
+    private readonly M4Form _form;
     private readonly SpikeFilteredInput? _spike;
     private readonly object _stateLock = new();
     private M4Detector? _detector;
@@ -157,13 +160,16 @@ public sealed class M4Runner
     private string? _error;
 
     /// <param name="spikeFilterMainsHz">The mains frequency of the spike filter before the detector; null: no filter.</param>
-    public M4Runner(M4Model model, double? spikeFilterMainsHz = null)
+    /// <param name="form">The hop, mean and hold of the detector; null: <see cref="M4Form.H250"/>.</param>
+    public M4Runner(M4Model model, double? spikeFilterMainsHz = null, M4Form? form = null)
     {
         _model = model;
+        _form = form ?? M4Form.H250;
         _spike = spikeFilterMainsHz is double hz ? new SpikeFilteredInput(hz) : null;
     }
 
     public M4Model Model => _model;
+    public M4Form Form => _form;
     /// <summary>The spike filter's mains frequency; null when the runner has no filter.</summary>
     public double? SpikeFilterMainsHz => _spike?.MainsHz;
     /// <summary>Samples a window needs after its end: the filter's delay, or none.</summary>
@@ -173,6 +179,8 @@ public sealed class M4Runner
     public long Runs => Interlocked.Read(ref _runs);
     /// <summary>Complete windows of the live stream not run yet.</summary>
     public long Backlog => Interlocked.Read(ref _backlog);
+    /// <summary>The time the windows not run yet span: <see cref="Backlog"/> hops, in seconds.</summary>
+    public double BacklogSeconds => Backlog * _form.HopSeconds;
     /// <summary>Windows that were not valid because the runner fell behind the live ring.</summary>
     public long Lagged => Interlocked.Read(ref _lagged);
     /// <summary>Time of the last computed window.</summary>
@@ -235,14 +243,14 @@ public sealed class M4Runner
         {
             // The newest stretch, from its newest complete window.
             _origin = LastNewStream(source, source.Start, end) ?? 0;
-            long k0 = Math.Max(0, (end - _origin - M4Model.WindowSamples - Lookahead) / M4Model.HopSamples);
+            long k0 = Math.Max(0, (end - _origin - M4Model.WindowSamples - Lookahead) / _form.HopSamples);
             StartStretch(_origin, k0, source);
         }
         while (true)
         {
             end = Interlocked.Read(ref _end);
             long k = _detector!.Next;
-            long start = _origin + k * M4Model.HopSamples;
+            long start = _origin + k * _form.HopSamples;
             long stop = start + M4Model.WindowSamples;
             // A new stream that begins inside this window starts a stretch of its own.
             if (LastNewStream(source, start + 1, stop - 1) is long restart && restart > _origin)
@@ -285,16 +293,16 @@ public sealed class M4Runner
             }
             Record(start, Compute(valid ? window : null), lagged);
             Interlocked.Exchange(ref _lastWindowTicks, Stopwatch.GetTimestamp());
-            Interlocked.Exchange(ref _backlog, Math.Max(0, (end - stop - Lookahead) / M4Model.HopSamples));
+            Interlocked.Exchange(ref _backlog, Math.Max(0, (end - stop - Lookahead) / _form.HopSamples));
         }
     }
 
     private void StartStretch(long origin, long firstWindow, ISampleSource source)
     {
-        _detector = new M4Detector(_model, firstWindow);
+        _detector = new M4Detector(_model, _form, firstWindow);
         _origin = origin;
         _lastPositive = false;
-        long first = origin + firstWindow * M4Model.HopSamples;
+        long first = origin + firstWindow * _form.HopSamples;
         _spike?.Restart(Math.Max(Math.Max(origin, source.Start), first - LivePrimeSamples));
     }
 
@@ -321,7 +329,7 @@ public sealed class M4Runner
         }
         return _running = Task.Run(() =>
         {
-            long count = Math.Max(0, (source.End - source.Start - M4Model.WindowSamples) / M4Model.HopSamples + 1);
+            long count = Math.Max(0, (source.End - source.Start - M4Model.WindowSamples) / _form.HopSamples + 1);
             StartStretch(source.Start, 0, source);
             // The probabilities of a batch in parallel, then the post-processing in order.
             const int Batch = 64;
@@ -332,10 +340,10 @@ public sealed class M4Runner
                 ct.ThrowIfCancellationRequested();
                 int n = (int)Math.Min(Batch, count - first);
                 // The filter in order, then the windows of the batch read its output in parallel.
-                _spike?.Advance(source, source.Start + (first + n - 1) * M4Model.HopSamples + M4Model.WindowSamples + Lookahead);
+                _spike?.Advance(source, source.Start + (first + n - 1) * _form.HopSamples + M4Model.WindowSamples + Lookahead);
                 Parallel.For(0, n, new ParallelOptions { CancellationToken = ct }, i =>
                 {
-                    long start = source.Start + (first + i) * M4Model.HopSamples;
+                    long start = source.Start + (first + i) * _form.HopSamples;
                     valid[i] = !OverlapsGap(source, start - Lookahead, start + M4Model.WindowSamples + Lookahead);
                     float[] window = new float[M4Model.WindowSamples];
                     ReadWindow(source, start, window);
@@ -343,7 +351,7 @@ public sealed class M4Runner
                 });
                 for (int i = 0; i < n; i++)
                 {
-                    long start = source.Start + (first + i) * M4Model.HopSamples;
+                    long start = source.Start + (first + i) * _form.HopSamples;
                     Record(start, _detector!.Advance(probabilities[i], valid[i]), false);
                 }
                 progress?.Report((double)(first + n) / count);
@@ -379,7 +387,7 @@ public sealed class M4Runner
     {
         bool rise = step.Positive && !_lastPositive;
         _lastPositive = step.Positive;
-        History.Add(new M4Window(start, step, rise, lagged));
+        History.Add(new M4Window(start, step, rise, lagged, _form));
         Interlocked.Increment(ref _runs);
         Volatile.Write(ref _error, null);
     }

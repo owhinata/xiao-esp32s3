@@ -173,33 +173,50 @@ public sealed class MarksTests : IDisposable
     public void A_setup_row_is_written_at_once_and_only_when_the_setup_changes()
     {
         MarkLog log = new(LogPath, Rate);
-        string a = DetectorSetup.Format("/x/models/m4-0038.npz", false, 50);
+        string a = DetectorSetup.Format("/x/models/m4-0038.npz", false, 50, M4Form.H250);
         log.AddSetup(0, a).Should().Be(0);
-        MarkFile.Read(LogPath).Should().Equal(new Mark(0, MarkKind.Setup, null, "model=m4-0038.npz spike_filter=off mains=50"));
+        MarkFile.Read(LogPath).Should().Equal(new Mark(0, MarkKind.Setup, null, "model=m4-0038.npz spike_filter=off mains=50 form=h250"));
         log.AddSetup(16000, a).Should().BeNull("nothing changed");
         log.Add(20000, MarkKind.Other);
-        log.AddSetup(24000, DetectorSetup.Format(null, true, 60)).Should().Be(2);
+        log.AddSetup(24000, DetectorSetup.Format(null, true, 60, M4Form.H100m3)).Should().Be(2);
         log.MemoMark.Should().Be(1, "a setup row leaves the memo open");
         log.AddSetup(24000, a).Should().Be(3);
         log.Finish("typed");
         MarkFile.Read(LogPath).Should().Equal(
-            new Mark(0, MarkKind.Setup, null, "model=m4-0038.npz spike_filter=off mains=50"),
+            new Mark(0, MarkKind.Setup, null, "model=m4-0038.npz spike_filter=off mains=50 form=h250"),
             new Mark(20000, MarkKind.Other, null, "typed"),
-            new Mark(24000, MarkKind.Setup, null, "model=- spike_filter=on mains=60"),
-            new Mark(24000, MarkKind.Setup, null, "model=m4-0038.npz spike_filter=off mains=50"));
-        File.ReadAllText(LogPath).Should().Contain("\n0,0.000,setup,,model=m4-0038.npz spike_filter=off mains=50\n");
+            new Mark(24000, MarkKind.Setup, null, "model=- spike_filter=on mains=60 form=h100m3"),
+            new Mark(24000, MarkKind.Setup, null, "model=m4-0038.npz spike_filter=off mains=50 form=h250"));
+        File.ReadAllText(LogPath).Should().Contain("\n0,0.000,setup,,model=m4-0038.npz spike_filter=off mains=50 form=h250\n");
         log.Invoking(l => l.Add(1, MarkKind.Setup)).Should().Throw<ArgumentException>();
     }
 
     [Fact]
     public void The_setup_text_escapes_what_would_split_a_field()
     {
-        DetectorSetup.Format("/a b/my model=2%.npz", true, 50)
-            .Should().Be("model=my%20model%3D2%25.npz spike_filter=on mains=50");
-        DetectorSetup.Format("m4,ä\tx.onnx", false, 50).Should().Be("model=m4,ä%09x.onnx spike_filter=off mains=50");
+        DetectorSetup.Format("/a b/my model=2%.npz", true, 50, M4Form.H250)
+            .Should().Be("model=my%20model%3D2%25.npz spike_filter=on mains=50 form=h250");
+        DetectorSetup.Format("m4,ä\tx.onnx", false, 50, M4Form.H100m3).Should().Be("model=m4,ä%09x.onnx spike_filter=off mains=50 form=h100m3");
         // A comma in the file name is quoted by the CSV and read back.
-        string setup = DetectorSetup.Format("m4,x.npz", false, 50);
+        string setup = DetectorSetup.Format("m4,x.npz", false, 50, M4Form.H100m3);
         MarkFile.Parse(MarkFile.Format([new Mark(0, MarkKind.Setup, null, setup)], Rate)).Single().Text.Should().Be(setup);
+    }
+
+    [Fact]
+    public void A_setup_row_names_the_form_the_detector_ran_in()
+    {
+        foreach (M4Form form in M4Form.All)
+        {
+            string setup = DetectorSetup.Format("/x/models/m4-t4mm-4.npz", true, 50, form);
+            DetectorSetup.FormOf(setup).Should().BeSameAs(form);
+            string read = MarkFile.Parse(MarkFile.Format([new Mark(0, MarkKind.Setup, null, setup)], Rate)).Single().Text;
+            DetectorSetup.FormOf(read).Should().BeSameAs(form);
+        }
+        // A row written before there were forms: the 250 ms form.
+        DetectorSetup.FormOf("model=m4-0038.npz spike_filter=off mains=50").Should().BeSameAs(M4Form.H250);
+        DetectorSetup.FormOf("model=m4-0038.npz spike_filter=off mains=50 form=h100m2").Should().BeNull("a form not known here");
+        DetectorSetup.FormOf(DetectorSetup.Format("/x/model.onnx", false, 50, M4Form.H100m3)).Should().BeNull("not the M4 detector");
+        DetectorSetup.FormOf(DetectorSetup.Format(null, false, 50, M4Form.H100m3)).Should().BeNull("no model");
     }
 
     [Fact]
@@ -213,7 +230,7 @@ public sealed class MarksTests : IDisposable
     }
 
     private static M4Window W(long k, double p, bool positive, bool rise) =>
-        new(k * M4Model.HopSamples, new M4Step(k, p, true, positive, positive ? LedStepper.Green : LedStepper.Yellow), rise, false);
+        new(k * M4Form.H250.HopSamples, new M4Step(k, p, p, true, positive, positive ? LedStepper.Green : LedStepper.Yellow), rise, false, M4Form.H250);
 
     [Fact]
     public void Indications_are_written_at_their_start_with_their_highest_probability()

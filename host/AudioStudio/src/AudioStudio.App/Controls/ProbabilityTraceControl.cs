@@ -9,8 +9,12 @@ namespace AudioStudio.App.Controls;
 
 /// <summary>
 /// The M4 detector's probability along the timeline (0 at the bottom, 1 at
-/// the top). Each window is drawn over the 0.25 s around its centre, so the
-/// windows tile the axis and line up with the sound they hold. The windows
+/// the top): the value the thresholds saw (<see cref="M4Step.Mean"/>), so
+/// that it meets the enter and exit lines where the windows turn positive.
+/// That is the window's own probability in a form without a mean (labelled
+/// "prob"), the mean of the form's last windows otherwise (labelled "mean").
+/// Each window is drawn over one hop around its centre, so the windows tile
+/// the axis and line up with the sound they hold. The windows
 /// of a swallow indication (positive after the post-processing) are green
 /// bands, windows that were not valid (lost samples) red bands without a
 /// probability; dashed lines mark the configuration's enter and exit. The
@@ -34,6 +38,7 @@ public sealed class ProbabilityTraceControl : Control
     private long _from, _to;
     private double _enter = double.NaN, _exit = double.NaN;
     private string _note = "";
+    private string _label = "prob";
 
     public ProbabilityTraceControl()
     {
@@ -42,8 +47,10 @@ public sealed class ProbabilityTraceControl : Control
 
     /// <param name="enter">The configuration's enter level (NaN: none).</param>
     /// <param name="exit">The configuration's exit level (NaN: none).</param>
-    public void Show(List<M4Window> windows, long from, long to, double enter, double exit)
+    /// <param name="form">The form the windows were run in.</param>
+    public void Show(List<M4Window> windows, long from, long to, double enter, double exit, M4Form form)
     {
+        _label = form.MeanWindows == 1 ? "prob" : "mean";
         _windows = windows;
         _from = from;
         _to = to;
@@ -73,7 +80,7 @@ public sealed class ProbabilityTraceControl : Control
         Label("0", s_dim, Y(0));
         context.DrawLine(s_grid, new Point(plot.X, Y(1)), new Point(plot.Right, Y(1)));
         context.DrawLine(s_grid, new Point(plot.X, Y(0)), new Point(plot.Right, Y(0)));
-        context.DrawText(Text("prob", s_dim), new Point(plot.Right + 6, plot.Y + plot.Height / 2 - 7));
+        context.DrawText(Text(_label, s_dim), new Point(plot.Right + 6, plot.Y + plot.Height / 2 - 7));
         if (!double.IsNaN(_enter))
         {
             Label(_enter.ToString("0.00", CultureInfo.InvariantCulture), s_enterBrush, Y(_enter));
@@ -112,8 +119,8 @@ public sealed class ProbabilityTraceControl : Control
                         previous = null;
                         continue;
                     }
-                    double y = Y(w.Step.Probability);
-                    // A step: across the window's own 0.25 s, joined to the window before it.
+                    double y = Y(w.Step.Mean);
+                    // A step: across the window's own hop, joined to the window before it.
                     if (previous is null || previous.DrawTo != w.DrawFrom)
                     {
                         if (previous is not null)

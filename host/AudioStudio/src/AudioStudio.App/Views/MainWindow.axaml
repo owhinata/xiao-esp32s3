@@ -263,11 +263,15 @@
                   <Button Content="Apply" Command="{Binding ApplyModelSettingsCommand}"
                           ToolTip.Tip="Load the model again with the step and window above" />
                 </StackPanel>
-                <!-- The M4 swallow detector fixes its window and step -->
+                <!-- The M4 swallow detector fixes its window; its form sets the step -->
                 <StackPanel Spacing="6" IsVisible="{Binding IsM4Model}">
-                  <DockPanel ToolTip.Tip="The M4 detector's step: 4000 samples (0.25 s)" ToolTip.ShowOnDisabled="True">
+                  <DockPanel ToolTip.Tip="{Binding M4FormTip}">
+                    <TextBlock Classes="label" Text="Form" Width="100" />
+                    <ComboBox ItemsSource="{Binding M4Forms}" SelectedItem="{Binding M4Form}" HorizontalAlignment="Stretch" />
+                  </DockPanel>
+                  <DockPanel ToolTip.Tip="The M4 detector's step, set by its form" ToolTip.ShowOnDisabled="True">
                     <TextBlock Classes="label" Text="Step" Width="100" />
-                    <NumericUpDown IsEnabled="False" FormatString="0 '(0.25 s)'" Value="4000" ShowButtonSpinner="False" />
+                    <NumericUpDown IsEnabled="False" FormatString="{Binding M4StepFormat}" Value="{Binding M4StepSamples}" ShowButtonSpinner="False" />
                   </DockPanel>
                   <DockPanel ToolTip.Tip="The M4 detector's window: 16000 samples (1.0 s)" ToolTip.ShowOnDisabled="True">
                     <TextBlock Classes="label" Text="Window" Width="100" />
@@ -276,7 +280,7 @@
                   <controls:StateButton Content="Spike filter" IsChecked="{Binding IsSpikeFilterOn, Mode=OneWay}"
                                         Command="{Binding ToggleSpikeFilterCommand}" ToolTip.Tip="{Binding SpikeFilterTip}" />
                   <Border Background="{Binding IndicatorBrush}" CornerRadius="6" Padding="10,8" Margin="0,4,0,0"
-                          ToolTip.Tip="As the device's LED matrix: yellow while it runs, green for 1.75 s after a window of a swallow indication. An indication, not a judgement; not a medical device.">
+                          ToolTip.Tip="{Binding IndicatorTip}">
                     <TextBlock Text="{Binding IndicatorText}" FontSize="20" FontWeight="SemiBold" Foreground="#101010"
                                HorizontalAlignment="Center" />
                   </Border>

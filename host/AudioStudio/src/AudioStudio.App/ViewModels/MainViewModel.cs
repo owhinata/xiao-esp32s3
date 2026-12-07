@@ -175,6 +175,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isM4Model;
     /// <summary>The spike filter runs before the M4 detector's input.</summary>
     [ObservableProperty] private bool _isSpikeFilterOn;
+    /// <summary>The form the M4 detector runs in: its hop, mean and green hold.</summary>
+    [ObservableProperty] private M4Form _m4Form;
     [ObservableProperty] private string _indicatorText = "";
     [ObservableProperty] private Avalonia.Media.IBrush _indicatorBrush = Avalonia.Media.Brushes.Gray;
     [ObservableProperty] private string _detectorText = "";
@@ -189,6 +191,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<int> Zooms { get; } = [1, 2, 4, 8, 16, 32, 64, 128];
     public IReadOnlyList<int> FftSizes { get; } = Spectrogram.Sizes;
     public IReadOnlyList<string> MaxFrequencies { get; } = ["Nyquist", "4000", "2000", "1000", "500"];
+    public IReadOnlyList<M4Form> M4Forms { get; } = M4Form.All;
     /// <summary>The target profiles to choose from: those beside the application, and one given by its path.</summary>
     public ObservableCollection<string> Targets { get; } = new();
     public ObservableCollection<ScoreItem> Scores { get; } = new();
@@ -228,6 +231,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _settings.SpikeFilter = spikeFilter ?? _settings.SpikeFilter;
         _settings.MainsHz = mainsHz ?? (_settings.MainsHz is 50 or 60 ? _settings.MainsHz : MainsSpike.DefaultMainsHz);
         _isSpikeFilterOn = _settings.SpikeFilter;
+        _m4Form = M4Form.ByName(_settings.M4Form) ?? M4Form.H250;
         foreach (string name in TargetProfile.Available())
         {
             Targets.Add(name);
@@ -1310,7 +1314,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             sample = _writer.Samples;
         }
         if (_marks is MarkLog log &&
-            log.AddSetup(sample, DetectorSetup.Format(_m4?.Path ?? _model?.Path, IsSpikeFilterOn, _settings.MainsHz)) is not null)
+            log.AddSetup(sample, DetectorSetup.Format(_m4?.Path ?? _model?.Path, IsSpikeFilterOn, _settings.MainsHz, M4Form)) is not null)
         {
             ShowMarks();
         }
@@ -1847,7 +1851,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void MakeLiveClassifier()
     {
         _liveClassifier = _model is null ? null : new Classifier(_model, Hop(_model));
-        _liveM4 = _m4 is null ? null : new M4Runner(_m4, SpikeFilterMainsHz);
+        _liveM4 = _m4 is null ? null : new M4Runner(_m4, SpikeFilterMainsHz, M4Form);
     }
 
     /// <summary>The mains frequency of the spike filter before the M4 detector; null while it is off.</summary>
@@ -1871,6 +1875,37 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Message = IsSpikeFilterOn
             ? string.Create(CultureInfo.InvariantCulture, $"Spike filter on ({_settings.MainsHz:0} Hz mains) before the swallow detector")
             : "Spike filter off";
+    }
+
+    public string M4FormTip =>
+        "The form of the swallow detector. " + string.Join("; ", M4Form.All.Select(f => $"{f.Name}: {Describe(f)}")) +
+        ". h250 is the form the recordings and the numbers of M4 were made with, h100m3 the form zaitaku-mealpace's device runs m4-t4mm-4.npz in." +
+        " Changing it runs the detector again (live: from the newest window; a file: from its start).";
+
+    /// <summary>The hop, the mean and the hold of a form, in words.</summary>
+    private static string Describe(M4Form f) => string.Create(CultureInfo.InvariantCulture,
+        $"step {f.HopSamples} samples ({f.HopSeconds:0.0#} s), {(f.MeanWindows == 1 ? "each window's own probability" : $"the mean of the last {f.MeanWindows} windows' probabilities")} to the thresholds, green held {f.GreenHoldMs} ms");
+
+    /// <summary>The M4 detector's step, shown beside the form.</summary>
+    public decimal M4StepSamples => M4Form.HopSamples;
+    public string M4StepFormat => string.Create(CultureInfo.InvariantCulture, $"0 '({M4Form.HopSeconds:0.0#} s)'");
+    public string IndicatorTip => string.Create(CultureInfo.InvariantCulture,
+        $"As the device's LED matrix: yellow while it runs, green for {M4Form.GreenHoldMs / 1000.0:0.0#} s after a window of a swallow indication. A swallow indication only; not a medical device.");
+
+    /// <summary>A new form: the detector starts again in it.</summary>
+    partial void OnM4FormChanged(M4Form value)
+    {
+        _settings.M4Form = value.Name;
+        OnPropertyChanged(nameof(M4StepSamples));
+        OnPropertyChanged(nameof(M4StepFormat));
+        OnPropertyChanged(nameof(IndicatorTip));
+        if (_m4 is not null)
+        {
+            MakeLiveClassifier();
+            AnalyzeFile();
+        }
+        NoteSetup();
+        Message = $"Swallow detector form: {value.Title}";
     }
 
     /// <summary>Runs the model over the whole of the opened file, in the background.</summary>
@@ -1924,7 +1959,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Runs the M4 detector over the whole of the opened file, in the background.</summary>
     private void AnalyzeFileM4(M4Model model, FileSource file)
     {
-        M4Runner runner = new(model, SpikeFilterMainsHz);
+        M4Runner runner = new(model, SpikeFilterMainsHz, M4Form);
         CancellationTokenSource cts = new();
         _fileAnalysis = cts;
         _fileM4 = runner;
@@ -1947,12 +1982,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (_fileM4 == runner)
             {
                 Message = runner.Error is string error ? error
-                    : $"Swallow detector on {Path.GetFileName(file.Path)}: {runner.History.Count} windows, {runner.History.Indications} swallow indications";
+                    : $"Swallow detector ({runner.Form.Name}) on {Path.GetFileName(file.Path)}: {runner.History.Count} windows, {runner.History.Indications} swallow indications{RecordedForms(runner.Form)}";
             }
         }
         catch (OperationCanceledException)
         {
         }
+    }
+
+    /// <summary>A note when the setup rows of the file in view name M4 forms other than <paramref name="ran"/>.</summary>
+    private string RecordedForms(M4Form ran)
+    {
+        List<string> other = FileMarks.Where(m => m.Kind == MarkKind.Setup)
+            .Select(m => DetectorSetup.FormOf(m.Text)).OfType<M4Form>()
+            .Where(f => f != ran).Select(f => f.Name).Distinct().ToList();
+        return other.Count == 0 ? "" : $"; the recording ran the form {string.Join(", ", other)}";
     }
 
     /// <summary>Scrolls the file so that the chosen indication is in the middle of the view.</summary>
@@ -2023,9 +2067,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         string probability = last is null ? "-"
             : last.Step.Valid ? last.Step.Probability.ToString("0.000", CultureInfo.InvariantCulture)
             : "not valid (lost samples)";
+        string mean = runner.Form.MeanWindows == 1 ? ""
+            : string.Create(CultureInfo.InvariantCulture, $"mean of {runner.Form.MeanWindows}    ") +
+              (last is { Step.Valid: true } ? last.Step.Mean.ToString("0.000", CultureInfo.InvariantCulture) : "-") + "\n";
         DetectorText = string.Create(CultureInfo.InvariantCulture, $"""
             probability  {probability}
-            indications  {inViewRises} in view, {runner.History.Indications} {(_file is null ? "since the start" : "in the file")}
+            {mean}indications  {inViewRises} in view, {runner.History.Indications} {(_file is null ? "since the start" : "in the file")}
             last         {lastText}
             """);
 
@@ -2050,6 +2097,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             input    {filter}
             features {c.Set}: 40 mel bands, {c.MelLowHz} to 4000 Hz ({Path.GetFileName(model.MelPath)})
             {network}seeds    {string.Join(", ", c.Seeds)}
+            form     {runner.Form.Name}: {Describe(runner.Form)}
             post     {post}
             runs     {runner.Runs}{behind}{lagged}
             time     {runner.Milliseconds:F1} ms per window (mean {runner.MeanMilliseconds:F1})
@@ -2308,7 +2356,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 status.Append("  |  ").Append(reason);
             }
         }
-        if (_liveM4 is M4Runner m4 && (m4.Backlog >= 4 || m4.Lagged > 0))
+        if (_liveM4 is M4Runner m4 && (m4.BacklogSeconds >= 1 || m4.Lagged > 0))
         {
             status.Append(CultureInfo.InvariantCulture, $"  |  swallow detector {m4.Backlog} windows behind the stream");
             if (m4.Lagged > 0)

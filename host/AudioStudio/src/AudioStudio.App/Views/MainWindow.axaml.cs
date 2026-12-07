@@ -132,7 +132,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                ProbabilityTrace.Show(runner.History.Range(from, to), from, to, enter, exit);
+                ProbabilityTrace.Show(runner.History.Range(from, to), from, to, enter, exit, runner.Form);
             }
             return;
         }

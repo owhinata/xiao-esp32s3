@@ -227,14 +227,14 @@ public sealed class M4Tests(ITestOutputHelper output)
         M4Detector all = new(s_model.Value), gaps = new(s_model.Value);
         float[] window = new float[M4Model.WindowSamples];
         double worst = 0, stepTime = 0;
-        int windows = 1 + (signal.Length - M4Model.WindowSamples) / M4Model.HopSamples;
+        int windows = 1 + (signal.Length - M4Model.WindowSamples) / M4Form.H250.HopSamples;
         windows.Should().Be(prob.Length);
         positive.Should().Contain(1, "the stream has swallow-like bursts");
         for (int k = 0; k < windows; k++)
         {
             for (int i = 0; i < window.Length; i++)
             {
-                window[i] = signal[k * M4Model.HopSamples + i] / 32768f;
+                window[i] = signal[k * M4Form.H250.HopSamples + i] / 32768f;
             }
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             M4Step s = all.Step(window);
@@ -267,7 +267,7 @@ public sealed class M4Tests(ITestOutputHelper output)
             PostStepper post = new(settings[0], settings[1],
                                    double.IsNaN(settings[2]) ? null : settings[2],
                                    double.IsNaN(settings[3]) ? null : settings[3]);
-            bool[] got = prob.Select((p, k) => post.Step(p, valid[k], k * PostStepper.HopSeconds)).ToArray();
+            bool[] got = prob.Select((p, k) => post.Step(p, valid[k], k * post.HopSeconds)).ToArray();
             got.Should().Equal(expected, names[c]);
         }
     }
@@ -412,7 +412,7 @@ public sealed class M4Tests(ITestOutputHelper output)
         {
             for (int i = 0; i < window.Length; i++)
             {
-                window[i] = stream[k * M4Model.HopSamples + i] / 32768f;
+                window[i] = stream[k * M4Form.H250.HopSamples + i] / 32768f;
             }
             M4Step s = detector.Step(window);
             worst = Math.Max(worst, Math.Abs(s.Probability - streamProb[k]));
@@ -507,7 +507,7 @@ public sealed class M4Tests(ITestOutputHelper output)
             {
                 for (int i = 0; i < window.Length; i++)
                 {
-                    window[i] = stream[k * M4Model.HopSamples + i] / 32768f;
+                    window[i] = stream[k * M4Form.H250.HopSamples + i] / 32768f;
                 }
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 M4Step step = detector.Step(window);
@@ -687,6 +687,220 @@ public sealed class M4Tests(ITestOutputHelper output)
         await Drain(runner, live);
         M4Window first = runner.History.Range(long.MinValue / 2, long.MaxValue / 2)[0];
         first.Step.K.Should().Be(16);
+        first.Start.Should().Be(64_000);
+        runner.History.Count.Should().Be(1);
+    }
+
+    // ---- the form h100m3: a hop of 100 ms, the mean of 3, a hold of 1900 ms ----
+
+    [Fact]
+    public void The_forms_have_the_values_of_the_device()
+    {
+        M4Form.H250.HopSamples.Should().Be(4000);
+        M4Form.H250.HopMs.Should().Be(250);
+        M4Form.H250.HopSeconds.Should().Be(0.25);
+        M4Form.H250.MeanWindows.Should().Be(1);
+        M4Form.H250.GreenHoldMs.Should().Be(1750);
+        M4Form.H100m3.HopSamples.Should().Be(1600);
+        M4Form.H100m3.HopMs.Should().Be(100);
+        M4Form.H100m3.HopSeconds.Should().Be(0.1, "the hop_s of the Python code is the literal 0.1");
+        M4Form.H100m3.MeanWindows.Should().Be(3);
+        M4Form.H100m3.GreenHoldMs.Should().Be(2000 - M4Form.H100m3.HopMs);
+        M4Form.ByName("h250").Should().BeSameAs(M4Form.H250);
+        M4Form.ByName("h100m3").Should().BeSameAs(M4Form.H100m3);
+        M4Form.ByName("h100m2").Should().BeNull();
+        new LedStepper().GreenHoldMs.Should().Be(M4Form.H250.GreenHoldMs);
+        new PostStepper(0.85, 0.65).HopSeconds.Should().Be(M4Form.H250.HopSeconds);
+    }
+
+    [Fact]
+    public void The_mean_takes_the_windows_there_are_at_the_start_of_a_stretch()
+    {
+        CausalMean mean = new(3);
+        mean.Step(0.9).Should().Be(0.9);
+        mean.Step(0.3).Should().Be((0.9 + 0.3) / 2);
+        mean.Step(0.6).Should().Be((0.9 + 0.3 + 0.6) / 3);
+        mean.Step(0.0).Should().Be((0.3 + 0.6 + 0.0) / 3);
+        mean.Step(0.7).Should().Be((0.6 + 0.0 + 0.7) / 3);
+        mean.Reset();
+        mean.Step(0.2).Should().Be(0.2);
+        mean.Step(0.4).Should().Be((0.2 + 0.4) / 2);
+
+        CausalMean one = new(1);
+        one.Step(0.3).Should().Be(0.3);
+        one.Step(0.8).Should().Be(0.8);
+        foreach (int n in new[] { 0, 4, -1 })
+        {
+            Action bad = () => _ = new CausalMean(n);
+            bad.Should().Throw<ArgumentException>();
+        }
+    }
+
+    [Fact]
+    public void The_refractory_period_stays_half_a_second_at_a_100_ms_hop()
+    {
+        static int[] Run(double[] p)
+        {
+            PostStepper post = new(0.85, 0.65, null, 0.5, 0.1);
+            return p.Select((x, k) => post.Step(x, true, k * 0.1) ? 1 : 0).ToArray();
+        }
+        const double Hi = 0.9, Lo = 0.1;
+        // Four negative windows (0.5 s between the runs): the second run is suppressed.
+        Run([Hi, Lo, Lo, Lo, Lo, Hi, Hi]).Should().Equal(1, 0, 0, 0, 0, 0, 0);
+        // Five (0.6 s): a new indication.
+        Run([Hi, Lo, Lo, Lo, Lo, Lo, Hi, Hi]).Should().Equal(1, 0, 0, 0, 0, 0, 1, 1);
+        // Counted from the last window of a suppressed run.
+        Run([Hi, Lo, Lo, Lo, Lo, Hi, Lo, Lo, Lo, Lo, Lo, Hi]).Should().Equal(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+
+        PostStepper grid = new(0.85, 0.65, null, 0.5, 0.1);
+        grid.Step(0.1, true, 0);
+        Action offGrid = () => grid.Step(0.1, true, 0.25);
+        offGrid.Should().Throw<ArgumentException>();
+        Action cap = () => _ = new PostStepper(0.85, 0.65, 1.5, 0.5, 0.1);
+        cap.Should().NotThrow("1.5 s is 15 hops");
+        Action badCap = () => _ = new PostStepper(0.85, 0.65, 0.25, 0.5, 0.1);
+        badCap.Should().Throw<ArgumentException>();
+        Action badHop = () => _ = new PostStepper(0.85, 0.65, null, 0.5, 0);
+        badHop.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void The_LED_stays_green_for_1900_ms_at_a_100_ms_hop()
+    {
+        LedStepper led = new(M4Form.H100m3.GreenHoldMs);
+        int[] states = Enumerable.Range(0, 40).Select(k => led.Step(100L * k, k == 0)).ToArray();
+        states[..20].Should().AllBeEquivalentTo(LedStepper.Green, "up to 1900 ms after the positive window");
+        states[20..].Should().AllBeEquivalentTo(LedStepper.Yellow, "from 2000 ms on");
+    }
+
+    private static readonly Lazy<M4Model> s_t4mm4 = new(() => M4Model.Load(Path.Combine(AppContext.BaseDirectory, "models", "m4-t4mm-4.npz")));
+
+    [Theory]
+    [InlineData("m4-0038", "")]
+    [InlineData("m4-t4mm-4", "t4mm_")]
+    public void The_h100m3_form_gives_the_windows_of_the_Python_detector(string name, string prefix)
+    {
+        M4Model model = name == "m4-0038" ? s_model.Value : s_t4mm4.Value;
+        Dictionary<string, NpyArray> f = Npy.ReadNpz(Fixture("m4_h100m3.npz"));
+        double[] prob = f[prefix + "prob"].ToFloat64(), mean = f[prefix + "mean"].ToFloat64();
+        long[] positive = f[prefix + "positive"].ToInt64(), led = f[prefix + "led"].ToInt64();
+        short[] signal = StreamSignal();
+        int windows = 1 + (signal.Length - M4Model.WindowSamples) / M4Form.H100m3.HopSamples;
+        windows.Should().Be(prob.Length);
+        positive.Should().Contain(1, "the stream has swallow-like bursts");
+
+        M4Detector detector = new(model, M4Form.H100m3);
+        float[] window = new float[M4Model.WindowSamples];
+        double worst = 0, stepTime = 0;
+        for (int k = 0; k < windows; k++)
+        {
+            for (int i = 0; i < window.Length; i++)
+            {
+                window[i] = signal[k * M4Form.H100m3.HopSamples + i] / 32768f;
+            }
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            M4Step s = detector.Step(window);
+            stepTime += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            s.K.Should().Be(k);
+            worst = Math.Max(worst, Math.Max(Math.Abs(s.Probability - prob[k]), Math.Abs(s.Mean - mean[k])));
+            s.Positive.Should().Be(positive[k] == 1, $"window {k}");
+            s.Led.Should().Be((int)led[k], $"window {k}");
+        }
+        Report($"{name} h100m3 probability and mean, largest difference", worst);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"{name}: {stepTime / windows:F2} ms per window (one thread); at 10 windows per second {stepTime / windows:F1} % of a core"));
+        worst.Should().BeLessThanOrEqualTo(ProbabilityTolerance);
+    }
+
+    [Fact]
+    public async Task A_file_is_run_at_the_hop_of_its_form()
+    {
+        Dictionary<string, NpyArray> f = Npy.ReadNpz(Fixture("m4_h100m3.npz"));
+        long[] positive = f["positive"].ToInt64(), led = f["led"].ToInt64();
+        M4Runner runner = new(s_model.Value, null, M4Form.H100m3);
+        await runner.AnalyzeAsync(new FileSource("stream.wav", 16000, StreamSignal()), null, CancellationToken.None);
+        List<M4Window> windows = runner.History.Range(long.MinValue / 2, long.MaxValue / 2);
+        windows.Should().HaveCount(positive.Length);
+        for (int k = 0; k < windows.Count; k++)
+        {
+            windows[k].Start.Should().Be(1600L * k);
+            windows[k].DrawFrom.Should().Be(1600L * k + 7200, "the 0.1 s around the window's centre");
+            windows[k].DrawTo.Should().Be(1600L * k + 8800);
+            windows[k].Step.Positive.Should().Be(positive[k] == 1);
+            windows[k].Step.Led.Should().Be((int)led[k]);
+        }
+    }
+
+    [Fact]
+    public async Task Windows_not_valid_keep_out_of_the_mean_and_start_it_afresh()
+    {
+        short[] signal = StreamSignal();
+        LiveSource live = new(16000);
+        M4Runner runner = new(s_model.Value, null, M4Form.H100m3);
+        int cut = 6 * 16000;
+        live.Append(signal.AsSpan(0, 256));
+        await Drain(runner, live);
+        for (int i = 256; i < cut; i += 256)
+        {
+            live.Append(signal.AsSpan(i, Math.Min(256, cut - i)));
+        }
+        live.AppendGap(1000);
+        for (int i = cut; i < signal.Length - 1000; i += 4096)
+        {
+            live.Append(signal.AsSpan(i, Math.Min(4096, signal.Length - 1000 - i)));
+            runner.Offer(live);
+        }
+        await Drain(runner, live);
+
+        List<M4Window> windows = runner.History.Range(long.MinValue / 2, long.MaxValue / 2);
+        windows.Should().HaveCount(1 + (signal.Length - 16000) / 1600, "every window is run, none is dropped");
+        windows.Select(w => w.Start).Should().Equal(Enumerable.Range(0, windows.Count).Select(k => 1600L * k));
+        windows.Count(w => !w.Step.Valid).Should().Be(10, "a gap of 1000 samples touches the windows that start 0 to 9 hops before it ends");
+
+        // The thresholds see the mean of the valid windows since the last one that was not valid.
+        PostStepper post = new(0.85, 0.65, null, 0.5, 0.1);
+        LedStepper led = new(1900);
+        List<double> since = [];
+        foreach (M4Window w in windows)
+        {
+            bool overlaps = w.Start < cut + 1000 && w.End > cut;
+            w.Step.Valid.Should().Be(!overlaps, $"window {w.Step.K}");
+            double expected = double.NaN;
+            if (w.Step.Valid)
+            {
+                double.IsNaN(w.Step.Probability).Should().BeFalse();
+                since.Add(w.Step.Probability);
+                if (since.Count > 3)
+                {
+                    since.RemoveAt(0);
+                }
+                expected = since.Sum() / since.Count;
+                w.Step.Mean.Should().BeApproximately(expected, 1e-15, $"window {w.Step.K}");
+            }
+            else
+            {
+                since.Clear();
+                double.IsNaN(w.Step.Probability).Should().BeTrue();
+                double.IsNaN(w.Step.Mean).Should().BeTrue();
+            }
+            bool positive = post.Step(expected, w.Step.Valid, w.Step.K * 0.1);
+            w.Step.Positive.Should().Be(positive, $"window {w.Step.K}");
+            w.Step.Led.Should().Be(led.Step(w.Step.K * 100, positive), $"window {w.Step.K}");
+        }
+        windows.Should().Contain(w => w.Step.Positive);
+        runner.Lagged.Should().Be(0);
+        runner.BacklogSeconds.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_live_runner_starts_at_the_newest_complete_window_of_its_form()
+    {
+        LiveSource live = new(16000);
+        live.Append(StreamSignal().AsSpan(0, 5 * 16000 + 1000));
+        M4Runner runner = new(s_model.Value, null, M4Form.H100m3);
+        await Drain(runner, live);
+        M4Window first = runner.History.Range(long.MinValue / 2, long.MaxValue / 2)[0];
+        first.Step.K.Should().Be(40);
         first.Start.Should().Be(64_000);
         runner.History.Count.Should().Be(1);
     }

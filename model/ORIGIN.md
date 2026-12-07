@@ -14,8 +14,24 @@ it. With the same layout, no file needed an edit to run.
 
 All files were copied with `cp -p` (code, constants, documents) or `cp -a`
 (data). The scripts are now this repository's own code: the files listed
-under "Edited" below were changed here, and the files under "Added" are new;
-every other file is an unchanged copy.
+under "Edited" below were changed here, the parts under "Taken from a later
+commit" come from a later commit of the source, and the files under "Added"
+are new; every other file is an unchanged copy.
+
+## Taken from a later commit (the 100 ms hop, `61a750b`)
+
+The parts of zaitaku-mealpace commit `61a750b` (#64, the device's form
+`h100m3`: a hop of 100 ms, the causal mean of the last 3 window
+probabilities, a green hold of 1900 ms) that AudioStudio's fixtures need
+(`host/AudioStudio/tools/make_m4_fixtures.py`). The t4mm parts of
+`m4_infer.py` at that commit were not taken (`m4_arch.py` runs t4mm here).
+
+| File | What |
+|---|---|
+| `analysis/postprocess.py` | `CausalMean`, `causal_mean`, `MEAN_N_MAX`; the keyword `hop_s` of `PostStepper`, `post_mask`, `_check_post`, `_check_grid`. The file had no local edits: it is the file of `61a750b` |
+| `analysis/led_rule.py` | the argument `hold_ms` of `LedStepper`. The file had no local edits: it is the file of `61a750b` |
+| `analysis/m4_infer.py` | the keywords `hop_s`, `mean_n`, `led_hold_ms` of `Detector` (and its docstring), merged by hand into the local edits above |
+| `analysis/test_trial_hop_post.py` | the tests of those parts, with one change: `DetectorDefaultTest` loads `models/m4-0038.npz` instead of `m4-t4mm-4.npz`, which this copy's `m4_infer` does not load |
 
 ## Edited (the experimental CNN feature sets)
 

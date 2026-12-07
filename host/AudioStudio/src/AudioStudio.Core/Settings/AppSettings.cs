@@ -53,6 +53,8 @@ public sealed class AppSettings
     public int ModelWindowSamples { get; set; } = 16000;
     /// <summary>Samples between windows; 0 for half a window.</summary>
     public int ModelHopSamples { get; set; }
+    /// <summary>The form the M4 detector runs in, by its name (<c>M4Form</c>): h250 or h100m3.</summary>
+    public string M4Form { get; set; } = Model.M4Form.H250.Name;
     /// <summary>The mains-synchronous spike filter before the M4 detector's input (<c>MainsSpike</c>).</summary>
     public bool SpikeFilter { get; set; }
     /// <summary>The mains frequency the spike filter follows: 50 or 60 Hz.</summary>

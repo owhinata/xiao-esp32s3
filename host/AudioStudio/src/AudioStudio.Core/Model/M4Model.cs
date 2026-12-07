@@ -20,12 +20,9 @@ namespace AudioStudio.Core.Model;
 public sealed class M4Model
 {
     public const int SampleRate = 16000;
-    /// <summary>One window: 1.0 s.</summary>
+    /// <summary>One window: 1.0 s. The hop between windows is the form's (<see cref="M4Form"/>).</summary>
     public const int WindowSamples = 16000;
-    /// <summary>Window start to window start: 0.25 s.</summary>
-    public const int HopSamples = 4000;
     public const int WindowMs = 1000;
-    public const int HopMs = 250;
     public const int FrameLength = 400;
     public const int FrameHop = 160;
     public const int Frames = 1 + (WindowSamples - FrameLength) / FrameHop;
@@ -568,34 +565,56 @@ public sealed class M4Model
 }
 
 /// <summary>The result of one window of the M4 detector.</summary>
-/// <param name="K">The window's number: it starts <c>K * 4000</c> samples after the start of its stretch.</param>
-/// <param name="Probability">The ensemble's probability; NaN for a window that was not valid (not computed).</param>
+/// <param name="K">The window's number: it starts <c>K</c> hops of its form after the start of its stretch.</param>
+/// <param name="Probability">The ensemble's probability of this window; NaN for a window that was not valid (not computed).</param>
+/// <param name="Mean">
+/// What the thresholds saw: the causal mean of the form's last windows
+/// (<see cref="CausalMean"/>), the window's own probability when the form
+/// takes one window; NaN for a window that was not valid.
+/// </param>
 /// <param name="Valid">False when samples of the window were lost.</param>
 /// <param name="Positive">The post-processing's output: a window of a swallow indication.</param>
 /// <param name="Led">The device's LED for this window: 1 yellow (running), 2 green (swallow indication).</param>
-public readonly record struct M4Step(long K, double Probability, bool Valid, bool Positive, int Led);
+public readonly record struct M4Step(long K, double Probability, double Mean, bool Valid, bool Positive, int Led);
 
 /// <summary>
 /// The M4 detector one window at a time, as <c>Detector.step</c> of
-/// zaitaku-mealpace's <c>analysis/m4_infer.py</c>: window k starts at
-/// k x 0.25 s; its probability goes through <see cref="PostStepper"/> (with
-/// the configuration's enter, exit, cap and refractory period, at
-/// t = k x 0.25 s; or the threshold when the configuration has no
-/// post-processing) and <see cref="LedStepper"/> (at k x 250 ms). A window
-/// that is not valid is not computed and is negative.
+/// zaitaku-mealpace's <c>analysis/m4_infer.py</c> with the form's
+/// <c>hop_s</c>, <c>mean_n</c> and <c>led_hold_ms</c>: window k starts at
+/// k hops; its probability goes through <see cref="CausalMean"/> (the
+/// form's windows) and the mean through <see cref="PostStepper"/> (with the
+/// configuration's enter, exit, cap and refractory period, at t = k x the
+/// hop in seconds; or the threshold when the configuration has no
+/// post-processing) and <see cref="LedStepper"/> (at k x the hop in ms,
+/// with the form's green hold). A window that is not valid is not computed
+/// and is negative.
+/// <para>
+/// The device steps every window; here a window can be not valid (lost
+/// samples). Such a window has no probability to add to the mean, and the
+/// windows before it are not the last ones before the next valid window, so
+/// the mean starts afresh after it, as at the start of a stretch. A form
+/// that takes one window has no mean to start, so its results are those of
+/// the window's own probability.
+/// </para>
 /// </summary>
 public sealed class M4Detector
 {
     private readonly M4Model _model;
+    private readonly M4Form _form;
     private readonly PostStepper? _post;
-    private readonly LedStepper _led = new();
+    private readonly CausalMean? _mean;
+    private readonly LedStepper _led;
 
+    /// <param name="form">The hop, mean and hold; null: <see cref="M4Form.H250"/>.</param>
     /// <param name="firstWindow">The number of the first window stepped (the windows before it are not seen).</param>
-    public M4Detector(M4Model model, long firstWindow = 0)
+    public M4Detector(M4Model model, M4Form? form = null, long firstWindow = 0)
     {
         _model = model;
+        _form = form ?? M4Form.H250;
         M4Config c = model.Config;
-        _post = c.Post == "none" ? null : new PostStepper(c.Enter!.Value, c.Exit!.Value, c.CapSeconds, c.RefractorySeconds);
+        _post = c.Post == "none" ? null : new PostStepper(c.Enter!.Value, c.Exit!.Value, c.CapSeconds, c.RefractorySeconds, _form.HopSeconds);
+        _mean = _form.MeanWindows > 1 ? new CausalMean(_form.MeanWindows) : null;
+        _led = new LedStepper(_form.GreenHoldMs);
         Next = firstWindow;
     }
 
@@ -619,11 +638,23 @@ public sealed class M4Detector
     internal M4Step Advance(double p, bool valid)
     {
         long k = Next;
+        double mean = p;
+        if (_mean is not null)
+        {
+            if (valid)
+            {
+                mean = _mean.Step(p);
+            }
+            else
+            {
+                _mean.Reset();
+            }
+        }
         bool positive = _post is null
-            ? valid && p >= _model.Config.Threshold!.Value
-            : _post.Step(p, valid, k * PostStepper.HopSeconds);
-        int led = _led.Step(k * M4Model.HopMs, positive);
+            ? valid && mean >= _model.Config.Threshold!.Value
+            : _post.Step(mean, valid, k * _form.HopSeconds);
+        int led = _led.Step(k * _form.HopMs, positive);
         Next = k + 1;
-        return new M4Step(k, p, valid, positive, led);
+        return new M4Step(k, p, mean, valid, positive, led);
     }
 }

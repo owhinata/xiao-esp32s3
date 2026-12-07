@@ -21,12 +21,11 @@ namespace AudioStudio.Core.Model;
 /// </list>
 /// A window is positive when h is true, its run is not suppressed and it is
 /// within the cap. <c>Step</c> takes the window's start time in seconds,
-/// which must advance by <see cref="HopSeconds"/>.
+/// which must advance by <see cref="HopSeconds"/>. The hop sets the grid and
+/// the cap in windows; the refractory period stays in seconds.
 /// </summary>
 public sealed class PostStepper
 {
-    /// <summary>Window start to window start (evaluate.HOP_S).</summary>
-    public const double HopSeconds = 0.25;
     /// <summary>The tolerance on the grid of window times (postprocess.GRID_TOL_S).</summary>
     public const double GridTolerance = 1e-6;
 
@@ -37,12 +36,19 @@ public sealed class PostStepper
     private int _count;
     private double? _lastHTime, _previousTime;
 
-    public PostStepper(double enter, double exit, double? capSeconds = null, double? refractorySeconds = null)
+    /// <param name="hopSeconds">Window start to window start (hop_s); null: that of <see cref="M4Form.H250"/> (evaluate.HOP_S).</param>
+    public PostStepper(double enter, double exit, double? capSeconds = null, double? refractorySeconds = null,
+                       double? hopSeconds = null)
     {
         if (!(0.0 < exit && exit <= enter && enter <= 1.0))
         {
             throw new ArgumentException(string.Create(CultureInfo.InvariantCulture,
                 $"Needs 0 < exit <= enter <= 1 (enter {enter}, exit {exit})."));
+        }
+        HopSeconds = hopSeconds ?? M4Form.H250.HopSeconds;
+        if (!(HopSeconds > 0))
+        {
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"The hop is a positive number of seconds: {HopSeconds}."));
         }
         if (capSeconds is double cap)
         {
@@ -63,6 +69,9 @@ public sealed class PostStepper
         _exit = exit;
         _refractory = refractorySeconds;
     }
+
+    /// <summary>Window start to window start, in seconds.</summary>
+    public double HopSeconds { get; }
 
     /// <summary>Whether the window that starts at <paramref name="t"/> seconds is positive.</summary>
     public bool Step(double p, bool valid, double t)
@@ -95,6 +104,56 @@ public sealed class PostStepper
 }
 
 /// <summary>
+/// The causal mean of the last n window probabilities (1 to
+/// <see cref="MaxWindows"/>), one window at a time: the same arithmetic as
+/// <c>CausalMean</c> of zaitaku-mealpace's <c>analysis/postprocess.py</c>.
+/// <c>Step</c> adds a probability and returns the sum of the last n, oldest
+/// first, divided by their count: at the start of a stretch, the mean of the
+/// windows there are so far. With n = 1 it returns the probability itself.
+/// </summary>
+public sealed class CausalMean
+{
+    /// <summary>The most windows a mean takes (postprocess.MEAN_N_MAX).</summary>
+    public const int MaxWindows = 3;
+
+    private readonly double[] _last;
+    private int _count;
+
+    public CausalMean(int windows)
+    {
+        if (windows is < 1 or > MaxWindows)
+        {
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture,
+                $"The mean takes 1 to {MaxWindows} windows: {windows}."));
+        }
+        _last = new double[windows];
+    }
+
+    public double Step(double p)
+    {
+        if (_last.Length == 1)
+        {
+            return p;
+        }
+        if (_count == _last.Length)
+        {
+            Array.Copy(_last, 1, _last, 0, _count - 1);
+            _count--;
+        }
+        _last[_count++] = p;
+        double sum = 0;
+        for (int i = 0; i < _count; i++)
+        {
+            sum += _last[i];
+        }
+        return sum / _count;
+    }
+
+    /// <summary>Forgets the windows taken: the next mean starts as at the start of a stretch.</summary>
+    public void Reset() => _count = 0;
+}
+
+/// <summary>
 /// The LED of the M4 device, one window at a time: the same rule as
 /// <c>LedStepper</c> of zaitaku-mealpace's <c>analysis/led_rule.py</c>.
 /// Green (2, a swallow indication) while the window starts at most
@@ -107,9 +166,21 @@ public sealed class LedStepper
     public const int Off = 0;
     public const int Yellow = 1;
     public const int Green = 2;
-    public const int GreenHoldMs = 1750;
 
     private long? _lastPositive, _previous;
+
+    /// <summary>The hold of <see cref="M4Form.H250"/> (led_rule.GREEN_HOLD_MS).</summary>
+    public LedStepper() : this(M4Form.H250.GreenHoldMs)
+    {
+    }
+
+    public LedStepper(int greenHoldMs)
+    {
+        GreenHoldMs = greenHoldMs;
+    }
+
+    /// <summary>How long after the start of the last positive window a window is still green (hold_ms).</summary>
+    public int GreenHoldMs { get; }
 
     /// <summary>The LED for the window that starts at <paramref name="windowMs"/>; the times must increase.</summary>
     public int Step(long windowMs, bool positive)

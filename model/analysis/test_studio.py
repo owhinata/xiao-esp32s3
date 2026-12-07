@@ -73,6 +73,7 @@ class SetupRowTest(unittest.TestCase):
                 "16000,1.000,indication,0.9000,\n"
                 "24000,1.500,setup,,model=- spike_filter=off mains=50\n"
                 "24000,1.500,setup,,\"model=m4,x.npz spike_filter=on mains=50\"\n"
+                "24000,1.500,setup,,model=m4-t4mm-4.npz spike_filter=on mains=50 form=h100m3\n"
                 "32000,2.000,false,,\n"
                 "64000,4.000,swallow,,\n",
                 encoding="utf-8",
@@ -80,7 +81,7 @@ class SetupRowTest(unittest.TestCase):
             marks = studio.read_marks(setup)
             self.assertEqual(
                 [k for _, k in marks],
-                ["setup", "indication", "setup", "setup", "false", "swallow"],
+                ["setup", "indication", "setup", "setup", "setup", "false", "swallow"],
             )
             self.assertEqual(studio.review(marks), studio.review(studio.read_marks(plain)))
             self.assertEqual(studio.review(marks)["false"], [1.0])
