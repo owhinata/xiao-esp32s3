@@ -18,7 +18,9 @@ namespace AudioStudio.App.Controls;
 /// of a swallow indication (positive after the post-processing) are green
 /// bands, windows that were not valid (lost samples) red bands without a
 /// probability; dashed lines mark the configuration's enter and exit. The
-/// margins are those of <see cref="SpectrogramControl"/>.
+/// windows in the window inspector's slots are outlined over their drawn
+/// span, with the slot's letter. The margins are those of
+/// <see cref="SpectrogramControl"/>.
 /// </summary>
 public sealed class ProbabilityTraceControl : Control
 {
@@ -32,6 +34,8 @@ public sealed class ProbabilityTraceControl : Control
     private static readonly IPen s_exit = new Pen(s_exitBrush, 1, new DashStyle([4, 3], 0));
     private static readonly IPen s_grid = new Pen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), 1);
     private static readonly IPen s_trace = new Pen(new SolidColorBrush(Color.FromRgb(0x5A, 0xC8, 0xFA)), 1.5);
+    private static readonly IPen s_highlight = new Pen(new SolidColorBrush(Color.FromRgb(0xF0, 0xD0, 0x40)), 1.5);
+    private static readonly IBrush s_highlightText = new SolidColorBrush(Color.FromRgb(0xF0, 0xD0, 0x40));
     private static readonly Typeface s_typeface = new("monospace");
 
     private List<M4Window> _windows = [];
@@ -39,6 +43,7 @@ public sealed class ProbabilityTraceControl : Control
     private double _enter = double.NaN, _exit = double.NaN;
     private string _note = "";
     private string _label = "prob";
+    private IReadOnlyList<(M4Window Window, string Letter)> _highlights = [];
 
     public ProbabilityTraceControl()
     {
@@ -48,8 +53,11 @@ public sealed class ProbabilityTraceControl : Control
     /// <param name="enter">The configuration's enter level (NaN: none).</param>
     /// <param name="exit">The configuration's exit level (NaN: none).</param>
     /// <param name="form">The form the windows were run in.</param>
-    public void Show(List<M4Window> windows, long from, long to, double enter, double exit, M4Form form)
+    /// <param name="highlights">Windows to outline, with a letter each (the window inspector's slots).</param>
+    public void Show(List<M4Window> windows, long from, long to, double enter, double exit, M4Form form,
+                     IReadOnlyList<(M4Window Window, string Letter)>? highlights = null)
     {
+        _highlights = highlights ?? [];
         _label = form.MeanWindows == 1 ? "prob" : "mean";
         _windows = windows;
         _from = from;
@@ -142,6 +150,16 @@ public sealed class ProbabilityTraceControl : Control
                 }
             }
             context.DrawGeometry(null, s_trace, trace);
+            foreach ((M4Window w, string letter) in _highlights)
+            {
+                if (w.DrawTo < _from || w.DrawFrom > _to)
+                {
+                    continue;
+                }
+                double x0 = X(w.DrawFrom), x1 = X(w.DrawTo);
+                context.DrawRectangle(null, s_highlight, new Rect(x0, plot.Y, Math.Max(2, x1 - x0), plot.Height));
+                context.DrawText(Text(letter, s_highlightText), new Point(x0 + 2, plot.Y));
+            }
         }
 
         void Label(string text, IBrush brush, double y)

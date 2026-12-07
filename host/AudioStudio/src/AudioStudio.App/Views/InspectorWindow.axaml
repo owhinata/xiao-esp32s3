@@ -1,0 +1,59 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:AudioStudio.App.ViewModels"
+        xmlns:controls="using:AudioStudio.App.Controls"
+        x:Class="AudioStudio.App.Views.InspectorWindow"
+        x:DataType="vm:InspectorViewModel"
+        Title="Window inspector" Icon="/Assets/icon.png" Width="1150" Height="900" MinWidth="700" MinHeight="560">
+  <!-- The features of two windows of the opened file, and a t-SNE map of its windows -->
+  <DockPanel Margin="10,8">
+    <TextBlock DockPanel.Dock="Top" Text="{Binding SourceText}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap"
+               Opacity="0.8" Margin="0,0,0,6" />
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+      <TextBlock Text="Values" VerticalAlignment="Center" Opacity="0.7" />
+      <ComboBox SelectedIndex="{Binding ValuesIndex}" Width="300"
+                ToolTip.Tip="Before the normalisation: the log-mel values (natural log of each mel band's power). After it: each band less seed 0's band mean, divided by its standard deviation, the values the network takes. The scale is fixed per choice, the same for both slots">
+        <ComboBoxItem Content="before normalisation (log-mel)" />
+        <ComboBoxItem Content="after normalisation (network input)" />
+      </ComboBox>
+      <TextBlock Text="{Binding NextSlotText}" VerticalAlignment="Center" Opacity="0.7" Margin="8,0,0,0" />
+    </StackPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,12,*" Margin="0,0,0,8">
+      <DockPanel Grid.Column="0">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="A" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <CheckBox Content="Keep" IsChecked="{Binding A.Keep}"
+                    ToolTip.Tip="Keep this window: a click on a window fills the other slot" />
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding A.Caption}" FontFamily="monospace" FontSize="12"
+                   TextWrapping="Wrap" MinHeight="48" Margin="0,4,0,0" />
+        <controls:MfeHeatMapControl x:Name="HeatA" Height="250" />
+      </DockPanel>
+      <DockPanel Grid.Column="2">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="B" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <CheckBox Content="Keep" IsChecked="{Binding B.Keep}"
+                    ToolTip.Tip="Keep this window: a click on a window fills the other slot" />
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding B.Caption}" FontFamily="monospace" FontSize="12"
+                   TextWrapping="Wrap" MinHeight="48" Margin="0,4,0,0" />
+        <controls:MfeHeatMapControl x:Name="HeatB" Height="250" />
+      </DockPanel>
+    </Grid>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+      <Button Content="Compute map" Command="{Binding ComputeMapCommand}" ToolTip.ShowOnDisabled="True"
+              ToolTip.Tip="A t-SNE map of the file's windows (at most 1500 of each label group): the values seed 0's final layer takes, log(1 + v), each standardised over the windows on the map. Computed in the background; not while recording. An aid for looking, not a measure" />
+      <Button Content="Cancel" Command="{Binding CancelMapCommand}" IsEnabled="{Binding IsComputing}" />
+      <ProgressBar Minimum="0" Maximum="100" Value="{Binding MapProgress}" Width="160" VerticalAlignment="Center"
+                   IsVisible="{Binding IsComputing}" />
+      <TextBlock Text="Colour" VerticalAlignment="Center" Opacity="0.7" Margin="8,0,0,0" />
+      <ComboBox SelectedIndex="{Binding ColouringIndex}" Width="170"
+                ToolTip.Tip="Labels: the kind of the user's labels inside each window. Model output: the value the thresholds saw, at or above the configuration's enter level or below it">
+        <ComboBoxItem Content="labels" />
+        <ComboBoxItem Content="model output" />
+      </ComboBox>
+      <TextBlock Text="{Binding MapText}" VerticalAlignment="Center" FontFamily="monospace" FontSize="12" Opacity="0.8" />
+    </StackPanel>
+    <controls:WindowMapControl x:Name="Map" MinHeight="200" />
+  </DockPanel>
+</Window>

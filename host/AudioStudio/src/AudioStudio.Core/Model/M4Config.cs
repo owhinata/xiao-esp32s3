@@ -37,6 +37,9 @@ public sealed record M4Config(
     /// <summary>The lower edge (Hz) of the mel bands of a CNN configuration's set.</summary>
     public int MelLowHz => CnnSets[Set];
 
+    /// <summary>The upper edge (Hz) of the mel bands of every CNN set.</summary>
+    public const int MelHighHz = 4000;
+
     /// <summary>The only refractory period the configuration allows (postprocess.REFRACTORY_S).</summary>
     public const double RefractoryChoice = 0.5;
     /// <summary>The caps of a run the configuration allows (postprocess.CAP_GRID_S).</summary>

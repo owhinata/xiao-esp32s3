@@ -7,6 +7,7 @@ using AudioStudio.Core.Dsp;
 using AudioStudio.Core.Marks;
 using AudioStudio.Core.Model;
 using AudioStudio.Core.Settings;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -34,6 +35,7 @@ public partial class MainWindow : Window
     private bool _spectrumComplete;
     private (long From, long To, int Version, double Width) _marksKey;
     private int _historyIndex = -1;
+    private InspectorWindow? _inspector;
 
     public MainWindow() : this(new StartOptions(null, false, null, null, null, null, null))
     {
@@ -132,7 +134,8 @@ public partial class MainWindow : Window
             }
             else
             {
-                ProbabilityTrace.Show(runner.History.Range(from, to), from, to, enter, exit, runner.Form);
+                ProbabilityTrace.Show(runner.History.Range(from, to), from, to, enter, exit, runner.Form,
+                                      _viewModel.IsFileShown ? _viewModel.Inspector.Highlights : null);
             }
             return;
         }
@@ -162,34 +165,70 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// A click in the views of a file whose marks can be edited: on or near
-    /// a mark's line it selects the mark, elsewhere it picks the position.
-    /// A text box with the focus gives it up first (its text is stored).
+    /// A click in the views of a file. In the probability trace of the M4
+    /// detector it sends the window drawn there to the window inspector
+    /// (opening it). Where the marks can be edited, on or near a mark's line
+    /// it also selects the mark, elsewhere it picks the position. A text box
+    /// with the focus gives it up first (its text is stored).
     /// </summary>
     private void OnViewsPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!_viewModel.CanEditMarks || !e.GetCurrentPoint(ViewsGrid).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(ViewsGrid).Properties.IsLeftButtonPressed)
         {
             return;
         }
-        if (FocusManager?.GetFocusedElement() is TextBox)
-        {
-            FocusManager.ClearFocus();
-        }
         double x = e.GetPosition(MarksOverlay).X;
-        if (MarksOverlay.MarkAt(x, MarkHitTolerance) is int index)
+        bool handled = false;
+        if (_viewModel.CanInspectWindows && ProbabilityTrace.IsVisible &&
+            new Rect(ProbabilityTrace.Bounds.Size).Contains(e.GetPosition(ProbabilityTrace)) &&
+            MarksOverlay.PositionAt(x) is long at && _viewModel.InspectAt(at))
         {
-            _viewModel.SelectMark(index);
+            // Shown without taking the focus: the mark keys stay with this window.
+            OpenInspector(activate: false);
+            handled = true;
         }
-        else if (MarksOverlay.PositionAt(x) is long position)
+        if (_viewModel.CanEditMarks)
         {
-            _viewModel.PickPosition(position);
+            if (FocusManager?.GetFocusedElement() is TextBox)
+            {
+                FocusManager.ClearFocus();
+            }
+            if (MarksOverlay.MarkAt(x, MarkHitTolerance) is int index)
+            {
+                _viewModel.SelectMark(index);
+                handled = true;
+            }
+            else if (MarksOverlay.PositionAt(x) is long position)
+            {
+                _viewModel.PickPosition(position);
+                handled = true;
+            }
+        }
+        e.Handled = handled;
+    }
+
+    /// <summary>Shows the window inspector, owned by this window (closed with it); one at a time.</summary>
+    private void OpenInspector(bool activate)
+    {
+        if (_inspector is not null)
+        {
+            return;
+        }
+        _inspector = new InspectorWindow(_viewModel.Inspector) { ShowActivated = activate };
+        _inspector.Closed += (_, _) => _inspector = null;
+        _inspector.Show(this);
+    }
+
+    private void OnInspectorClick(object? sender, RoutedEventArgs e)
+    {
+        if (_inspector is null)
+        {
+            OpenInspector(activate: true);
         }
         else
         {
-            return;
+            _inspector.Activate();
         }
-        e.Handled = true;
     }
 
     private const double ShellPaneMinHeight = 70;

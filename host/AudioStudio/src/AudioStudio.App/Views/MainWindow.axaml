@@ -279,6 +279,8 @@
                   </DockPanel>
                   <controls:StateButton Content="Spike filter" IsChecked="{Binding IsSpikeFilterOn, Mode=OneWay}"
                                         Command="{Binding ToggleSpikeFilterCommand}" ToolTip.Tip="{Binding SpikeFilterTip}" />
+                  <Button Content="Window inspector…" Click="OnInspectorClick" IsVisible="{Binding IsFileShown}"
+                          ToolTip.Tip="The features of the windows of the opened file (click a window in the probability trace) and a t-SNE map of its windows, in a window of their own" />
                   <Border Background="{Binding IndicatorBrush}" CornerRadius="6" Padding="10,8" Margin="0,4,0,0"
                           ToolTip.Tip="{Binding IndicatorTip}">
                     <TextBlock Text="{Binding IndicatorText}" FontSize="20" FontWeight="SemiBold" Foreground="#101010"

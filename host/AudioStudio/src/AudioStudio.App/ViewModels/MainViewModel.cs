@@ -192,6 +192,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<int> FftSizes { get; } = Spectrogram.Sizes;
     public IReadOnlyList<string> MaxFrequencies { get; } = ["Nyquist", "4000", "2000", "1000", "500"];
     public IReadOnlyList<M4Form> M4Forms { get; } = M4Form.All;
+    /// <summary>The window inspector of the opened file (its own window).</summary>
+    public InspectorViewModel Inspector { get; }
     /// <summary>The target profiles to choose from: those beside the application, and one given by its path.</summary>
     public ObservableCollection<string> Targets { get; } = new();
     public ObservableCollection<ScoreItem> Scores { get; } = new();
@@ -228,6 +230,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(string? board = null, bool shell = false, string? image = null, string? target = null,
                          bool? spikeFilter = null, double? mainsHz = null)
     {
+        Inspector = new InspectorViewModel(() => FileMarks, ShowInView);
         _settings.SpikeFilter = spikeFilter ?? _settings.SpikeFilter;
         _settings.MainsHz = mainsHz ?? (_settings.MainsHz is 50 or 60 ? _settings.MainsHz : MainsSpike.DefaultMainsHz);
         _isSpikeFilterOn = _settings.SpikeFilter;
@@ -1738,8 +1741,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CommitMarkText();
         _fileAnalysis?.Cancel();
         _fileClassifier = null;
-        _fileM4 = null;
         _file = null;
+        SetFileM4(null);
         _fileMarks = [];
         _editor = null;
         _selectedIndex = null;
@@ -1802,7 +1805,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _fileClassifier = null;
         _model = null;
         _liveM4 = null;
-        _fileM4 = null;
+        SetFileM4(null);
         _m4 = null;
         if (model is not null)
         {
@@ -1913,7 +1916,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _fileAnalysis?.Cancel();
         _fileClassifier = null;
-        _fileM4 = null;
+        SetFileM4(null);
         Indications.Clear();
         _listedIndications = -1;
         if (_m4 is not null && _file is not null)
@@ -1956,13 +1959,41 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The runner of the M4 detector over the opened file; the window inspector follows it.</summary>
+    private void SetFileM4(M4Runner? runner)
+    {
+        _fileM4 = runner;
+        Inspector.SetSource(runner, runner is null ? null : _file);
+    }
+
+    /// <summary>The windows of the opened file can be inspected: the M4 detector runs or ran over it.</summary>
+    public bool CanInspectWindows => _file is not null && _fileM4 is not null;
+
+    /// <summary>
+    /// A click in the probability trace of the opened file: the window drawn
+    /// at <paramref name="position"/> goes to the window inspector. False
+    /// when there is no such window.
+    /// </summary>
+    public bool InspectAt(long position) => CanInspectWindows && Inspector.InspectAt(position);
+
+    /// <summary>Moves the view of the opened file so that <paramref name="sample"/> is in the middle.</summary>
+    private void ShowInView(long sample)
+    {
+        if (_file is FileSource file)
+        {
+            Position = Math.Clamp(sample / (double)file.SampleRate - SpanSeconds / 2, 0, PositionMaximum);
+        }
+    }
+
+    partial void OnIsRecordingChanged(bool value) => Inspector.SetRecording(value);
+
     /// <summary>Runs the M4 detector over the whole of the opened file, in the background.</summary>
     private void AnalyzeFileM4(M4Model model, FileSource file)
     {
         M4Runner runner = new(model, SpikeFilterMainsHz, M4Form);
         CancellationTokenSource cts = new();
         _fileAnalysis = cts;
-        _fileM4 = runner;
+        SetFileM4(runner);
         Progress<double> progress = new(p =>
         {
             if (_fileM4 == runner)
@@ -1981,6 +2012,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             await runner.AnalyzeAsync(file, progress, ct);
             if (_fileM4 == runner)
             {
+                Inspector.SourceReady();
                 Message = runner.Error is string error ? error
                     : $"Swallow detector ({runner.Form.Name}) on {Path.GetFileName(file.Path)}: {runner.History.Count} windows, {runner.History.Indications} swallow indications{RecordedForms(runner.Form)}";
             }
@@ -2378,6 +2410,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _timer.Stop();
+        Inspector.SetSource(null, null);
         _update?.Cancel();
         Task idle = ModelIdle();
         StopRecording();

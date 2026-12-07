@@ -65,6 +65,18 @@ Files written to --out:
                     probabilities from m4_arch.model_prob through
                     causal_mean, PostStepper(hop_s=0.1) and
                     LedStepper(hold_ms=1900).
+  m4_embedding.npz  the values the final linear layer of seed 0 takes (the
+                    window inspector's map): for the synthetic windows of
+                    m4_windows.npz, their mfe40 normalised with seed 0's
+                    mean and std (float32), and that seed's input of its
+                    linear layer, of m4-0038.npz (base: the 32 channel
+                    means of conv3) and, when m4_arch.py and
+                    analysis/models/m4-t4mm-4.npz are there, of that model
+                    (t4mm: the 32 means and the 32 maxima over time),
+                    with that seed's probability; the forward is the one
+                    of features_np.cnn_forward / m4_arch.forward stopped
+                    before the linear layer, checked to give the same
+                    probability.
 """
 
 import argparse
@@ -562,6 +574,49 @@ def main():
         written.append(f"h100m3 m4-t4mm-4 ({sum(tpos)} positive windows)")
     np.savez_compressed(out / "m4_h100m3.npz", **h100)
     written.append(f"h100m3 m4-0038 ({k_h} windows, {int(h100['positive'].sum())} positive)")
+
+    # (i) the input of the final linear layer of seed 0 (the window inspector's map).
+    def penultimate(arch, params, Z):
+        """(B, 32) or (B, 64): forward of arch up to the linear layer, as
+        features_np.cnn_forward (base) and m4_arch.forward (t4mm) compute it."""
+        x = np.asarray(Z, dtype=np.float32)[:, None, :, :]
+        for k in range(3):
+            x = fnp._conv3x3(x, params[f"conv{k + 1}.weight"], params[f"conv{k + 1}.bias"])
+            x = np.maximum(x, 0.0)
+            if k < 2:
+                x = fnp._maxpool2(x)
+        if arch == "base":
+            return x.mean(axis=(2, 3))
+        x = fnp._conv3x3(fnp._maxpool2(x), params["conv4.weight"], params["conv4.bias"])
+        x = np.maximum(x, 0.0).mean(axis=3)
+        return np.concatenate((x.mean(axis=2), x.max(axis=2)), axis=1)
+
+    def embedding(arch, arrays, forward):
+        s0 = 0
+        names_ = [k for k in arrays if k.startswith(f"s{s0}/") and k not in (f"s{s0}/mean", f"s{s0}/std")]
+        params = {k[len(f"s{s0}/"):]: arrays[k] for k in names_}
+        Z = ((np.stack(mfe) - arrays[f"s{s0}/mean"]) / arrays[f"s{s0}/std"]).astype(np.float32)
+        g = penultimate(arch, params, Z)
+        z = g @ params["fc.weight"].T[:, 0] + params["fc.bias"][0]
+        p_ = 1.0 / (1.0 + np.exp(-z.astype(np.float64)))
+        if not np.array_equal(p_, forward(params, Z)):
+            raise SystemExit(f"{arch}: the forward stopped before the linear layer does not give its probability")
+        return Z, g.astype(np.float32), p_
+
+    emb = {}
+    Zb, gb, pb = embedding("base", model["arrays"], fnp.cnn_forward)
+    emb.update({"normalized": Zb, "base_embedding": gb, "base_prob": pb})
+    if (mealpace / "analysis" / "m4_arch.py").exists() and t4mm_path.exists():
+        import m4_arch
+
+        tm4 = m4_arch.load_model(t4mm_path)
+        Zt, gt, pt = embedding("t4mm", tm4["arrays"], lambda prm, Z: m4_arch.forward("t4mm", prm, Z))
+        if not np.array_equal(Zt, Zb):
+            emb["t4mm_normalized"] = Zt
+        emb.update({"t4mm_embedding": gt, "t4mm_prob": pt})
+        written.append(f"embedding t4mm (values {gt.min():.3f} to {gt.max():.3f})")
+    np.savez_compressed(out / "m4_embedding.npz", **emb)
+    written.append(f"embedding base (values {gb.min():.3f} to {gb.max():.3f})")
 
     print(
         f"variants: {', '.join(written) or 'none'}", file=sys.stderr)

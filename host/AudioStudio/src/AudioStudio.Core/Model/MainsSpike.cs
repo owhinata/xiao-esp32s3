@@ -70,7 +70,32 @@ public sealed class MainsSpike
         _length = (int)Math.Ceiling(_pBlock - _r);
     }
 
+    /// <summary>A copy of <paramref name="o"/> in its present state: it goes on with the same outputs.</summary>
+    private MainsSpike(MainsSpike o)
+    {
+        MainsHz = o.MainsHz;
+        _taps = o._taps;
+        _history = (double[])o._history.Clone();
+        _pos = o._pos;
+        (_b0, _b1, _b2, _a1, _a2) = (o._b0, o._b1, o._b2, o._a1, o._a2);
+        (_x1, _x2, _y1, _y2) = (o._x1, o._x2, o._y1, o._y2);
+        _a = o._a;
+        _e = o._e;
+        _zPrev = o._zPrev;
+        _last = o._last;
+        _p = o._p;
+        _pBlock = o._pBlock;
+        _template = (double[])o._template.Clone();
+        _spread = (double[])o._spread.Clone();
+        (_f, _r, _rLast, _acc) = (o._f, o._r, o._rLast, o._acc);
+        (_j, _length, _up, _blocks) = (o._j, o._length, o._up, o._blocks);
+        _n = o._n;
+    }
+
     public double MainsHz { get; }
+
+    /// <summary>A copy of the filter in its present state, which gives the same outputs from here on.</summary>
+    public MainsSpike Clone() => new(this);
 
     /// <summary>The template's length: ceil((1 + PeriodTolerance) x the nominal period) + 1.</summary>
     public static int Bins(double mainsHz) => (int)Math.Ceiling((1.0 + PeriodTolerance) * SampleRate / mainsHz) + 1;
@@ -226,6 +251,9 @@ public sealed class SpikeFilteredInput(double mainsHz)
     public long From => _from;
     /// <summary>The next source position the filter takes.</summary>
     public long Next => _next;
+
+    /// <summary>The filter's state now, before the source position <see cref="Next"/>, to go on from later.</summary>
+    public SpikeCheckpoint Checkpoint() => new(_next, _filter.Clone());
 
     /// <summary>Starts the filter afresh at <paramref name="position"/>.</summary>
     public void Restart(long position)

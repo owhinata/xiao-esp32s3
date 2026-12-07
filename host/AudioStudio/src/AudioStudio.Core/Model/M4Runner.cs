@@ -89,6 +89,25 @@ public sealed class M4History
         }
     }
 
+    /// <summary>The window whose drawn span (<see cref="M4Window.DrawFrom"/> to <see cref="M4Window.DrawTo"/>) holds <paramref name="position"/>; null for none.</summary>
+    public M4Window? DrawnAt(long position)
+    {
+        lock (_lock)
+        {
+            int i = FirstDrawnAfter(position);
+            return i < _windows.Count && _windows[i].DrawFrom <= position ? _windows[i] : null;
+        }
+    }
+
+    /// <summary>All windows, in the order of their positions.</summary>
+    public List<M4Window> All()
+    {
+        lock (_lock)
+        {
+            return [.. _windows];
+        }
+    }
+
     /// <summary>The first windows of the runs (the swallow indications) drawn in <paramref name="from"/>..<paramref name="to"/>.</summary>
     public List<M4Window> Rises(long from, long to) => Range(from, to).Where(w => w.Rise).ToList();
 
@@ -158,6 +177,7 @@ public sealed class M4Runner
     private double _milliseconds, _totalMilliseconds;
     private long _lastWindowTicks;
     private string? _error;
+    private M4WindowInput? _fileInput;
 
     /// <param name="spikeFilterMainsHz">The mains frequency of the spike filter before the detector; null: no filter.</param>
     /// <param name="form">The hop, mean and hold of the detector; null: <see cref="M4Form.H250"/>.</param>
@@ -191,6 +211,13 @@ public sealed class M4Runner
         get { lock (_stateLock) { return _computed == 0 ? 0 : _totalMilliseconds / _computed; } }
     }
     public string? Error => Volatile.Read(ref _error);
+
+    /// <summary>
+    /// The samples the detector ran on for the windows of the file of
+    /// <see cref="AnalyzeAsync"/>, once it has run every window; null before
+    /// that and on the live stream.
+    /// </summary>
+    public M4WindowInput? FileInput => Volatile.Read(ref _fileInput);
 
     /// <summary>Time since the last window was run (live); null before the first.</summary>
     public TimeSpan? SinceLastWindow
@@ -335,11 +362,16 @@ public sealed class M4Runner
             const int Batch = 64;
             double[] probabilities = new double[Batch];
             bool[] valid = new bool[Batch];
+            List<SpikeCheckpoint> checkpoints = [];
             for (long first = 0; first < count; first += Batch)
             {
                 ct.ThrowIfCancellationRequested();
                 int n = (int)Math.Min(Batch, count - first);
-                // The filter in order, then the windows of the batch read its output in parallel.
+                // The filter in order (its state kept for FileInput), then the windows of the batch read its output in parallel.
+                if (_spike is not null)
+                {
+                    checkpoints.Add(_spike.Checkpoint());
+                }
                 _spike?.Advance(source, source.Start + (first + n - 1) * _form.HopSamples + M4Model.WindowSamples + Lookahead);
                 Parallel.For(0, n, new ParallelOptions { CancellationToken = ct }, i =>
                 {
@@ -356,6 +388,11 @@ public sealed class M4Runner
                 }
                 progress?.Report((double)(first + n) / count);
             }
+            if (_spike is not null && checkpoints.Count == 0)
+            {
+                checkpoints.Add(_spike.Checkpoint());
+            }
+            Volatile.Write(ref _fileInput, new M4WindowInput(source, SpikeFilterMainsHz, [.. checkpoints]));
             progress?.Report(1);
         }, ct);
     }

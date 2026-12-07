@@ -457,6 +457,102 @@ The model's panel then shows `set=mfe40f200` in the configuration string and
 `features mfe40f200: 40 mel bands, 200 to 4000 Hz`. The model loaded last
 is loaded again at the next start; load `models/m4-0038.npz` to go back.
 
+#### The window inspector
+
+For an opened WAV file run by the M4 detector (not the live view, not an
+ONNX model), a window of its own shows what the network takes for chosen
+windows and where all the windows lie relative to each other. A click in
+the probability trace sends the window drawn there (the one whose hop
+around its centre holds the clicked time) to the inspector and opens it;
+the click also selects a mark or picks a position as before. **Window
+inspector…** below **Spike filter** opens it too. It is owned by the main
+window and closes with it; it shows the last run of the detector over the
+file, and a new run (another file, model, **Form** or **Spike filter**)
+clears it.
+
+- **Slots A and B** show one window each, side by side: a click fills A
+  unless **Keep** is ticked for A, then B unless B is kept, so a swallow
+  can stay in A while other windows go to B. Each is a heat map of the
+  window's 98 frames (time to the right, 0 to 1.0 s) by 40 mel bands (band
+  0 at the bottom; the axis gives the lower edge of the set, `0 Hz` for
+  `mfe40`, `200 Hz` / `500 Hz` for the variants, the frequency of the
+  peaks of bands 10, 20 and 30, and the upper edge 4000 Hz), with a colour
+  bar, and a caption: the window's number and start time, its probability
+  (in `h100m3` also the mean of 3 the thresholds saw), positive or not, and
+  the labels (S, F, O) and indications (I) of the marks file inside the
+  window.
+- **Values** chooses, for both slots, **before normalisation**: the
+  log-mel values, the natural log of each mel band's power (the
+  mel-weighted sum of |FFT(512)|²/512 of a pre-emphasised,
+  Hamming-windowed frame of 400 samples with full scale ±1, plus 1e-10),
+  unit `ln(power)`, on a scale fixed by the model: from the smallest
+  (mean − 3 std) to the largest (mean + 3 std) over the bands of the
+  normalisation of the model's first seed (about −23.4 to −10.0 for
+  `m4-0038.npz`); or **after normalisation**: each band less that seed's
+  band mean, divided by its standard deviation, the values the network
+  takes, unit `std of band (seed 0)`, on a scale of −3 to +3. Values
+  beyond a scale take its end colour. Both use the same perceptually
+  ordered colour map (matplotlib's viridis: dark purple for low, through
+  blue and green, to yellow for high), so two windows compare by eye.
+- The features are of the samples the detector ran on: with the spike
+  filter, its output for that window, computed again from the filter's
+  state that the run kept at the start of each batch of windows (the same
+  values as in the run; the caption line at the top names the input).
+
+**Compute map** computes a t-SNE map of the file's windows in the
+background (with a progress bar and **Cancel**; not while recording, and
+only once the detector has run over the whole file). It follows the
+figure made on the zaitaku-mealpace side:
+
+- **The points**: the valid windows in a label group, at most 1500 of each
+  group (`WindowMap.MaxPerGroup`), taken at even spacing over the file when
+  a group has more. The groups follow the way the labels are counted
+  (below): "swallow" is a window that holds the time of a swallow label (S)
+  or of an indication (I) not labelled false; "false indication" one that
+  holds the time of an indication labelled false (F; the label itself comes
+  after the sound, so the indication it refers to is taken), or of a false
+  label that refers to no indication; "other" one that holds an other label
+  (O). A time is in a window from the window's start to 1.0 s later, the
+  end excluded. A window that holds times of more than one group is left
+  out (the legend counts them); the rest are "no label".
+- **What places them**: for each window, the values the final linear
+  layer of the model's first seed takes, from the window's log-mel values
+  normalised with that seed's mean and std: for `t4mm` the 64 values after
+  conv4 and its ReLU (the mean over frequency, then per channel the mean
+  and the maximum over time), for the M4 network the 32 channel means of
+  conv3 after its ReLU. Then log(1 + v) of each (the values are never
+  negative), and each dimension standardised to mean 0 and standard
+  deviation 1 over the windows on the map.
+- **t-SNE**: exact (every pair of points), into 2 dimensions, as
+  scikit-learn's `TSNE(method="exact", init="pca")`: perplexity 40, but at
+  most (N − 1) / 3 for N points (fewer than 121 points); P from a binary
+  search per point, symmetrised; early exaggeration 12 for the first 250
+  of 1000 steps; learning rate max(N / 48, 50); momentum 0.5, then 0.8;
+  per-coordinate gains; PCA initialisation scaled to a standard deviation
+  of 1e-4 on the first axis, with the sign of each component fixed (its
+  largest entry positive). It uses no random numbers: the same windows give
+  the same map. The time grows with N²: about 0.8 s for 500 points, 3 s for
+  2000 and 15 s for 4500 (Release build, AMD Ryzen 7 8840U). For 500
+  synthetic points the final KL divergence was 0.6024, scikit-learn's
+  0.6021.
+- **Colour**: by **labels** (swallow magenta, false red, other white, as
+  the marks; no label dim, drawn first so that the labelled windows lie on
+  top), or by **model output**: the value the thresholds saw (the
+  probability, or in `h100m3` the mean of 3) at or above the
+  configuration's enter level (its threshold when it has none) green,
+  below dim. The legend gives the windows of each colour on the map (and
+  in the file, when the cap left some out). The labels are those of the
+  marks file when the map was computed.
+- **Clicks**: a click on or within 6 pixels of a point sends its window to
+  the next slot and moves the main views to it; the windows in A and B are
+  ringed and lettered on the map and outlined with their letter in the
+  probability trace.
+
+A map is an aid for looking at a recording, not a measure: the
+standardisation is over the windows shown, so the maps of two recordings
+are not comparable point by point, and t-SNE keeps neighbourhoods, not
+distances between groups. Nothing of the inspector is written to disk.
+
 #### Regenerating the fixtures
 
 The tests compare the C# detector with values that the Python code gives
@@ -485,7 +581,13 @@ mean_n=3, led_hold_ms=1900)` with `m4-0038.npz`, and from
 `m4-t4mm-4.npz` (its probabilities from `m4_arch.model_prob` through
 `postprocess.causal_mean`, `PostStepper(hop_s=0.1)` and
 `LedStepper(hold_ms=1900)`); the probabilities and means are compared
-within 1e-5, positive and LED exactly:
+within 1e-5, positive and LED exactly. `m4_embedding.npz` holds, for the
+synthetic windows of `m4_windows.npz`, their log-mel values normalised with
+seed 0 of `m4-0038.npz` and of `m4-t4mm-4.npz` and the values seed 0's
+final linear layer takes (the forward of `features_np.cnn_forward` and
+`m4_arch.forward` stopped before that layer, checked there to give the
+probability), with the probability; the C# values are compared within
+1e-5 relative to max(1, |value|), the normalised values exactly:
 
 ```bash
 ../../model/.venv/bin/python tools/make_m4_fixtures.py \
@@ -731,11 +833,11 @@ firmware.
 
 | Path | Role |
 | --- | --- |
-| `src/AudioStudio.Core` | The target profiles (`Targets/`), the audio stream protocol, its sources (TCP, a command over ssh) and client, the ssh connection (`Ssh/`), the live ring and WAV files, the spectrogram (FFT) and levels, the ONNX model contract and its runner, the M4 swallow detector (the `.npy` / `.npz` reader, features, CNN, post-processing, LED, the spike filter before it, and its runner), the OTA client, the shell (Telnet or ssh), the reading of the board's state as its profile describes it, board discovery, the settings, the marks of a recording (`Marks/`: the file, the log written as marks come, the live-to-WAV timeline, the indications of the detector, the text of the detector setup, the counts, the editing of an opened file's marks) |
-| `src/AudioStudio.App` | The Avalonia user interface (MVVM): the waveform, spectrogram, class strip, probability trace and marks controls, the view model, the window |
+| `src/AudioStudio.Core` | The target profiles (`Targets/`), the audio stream protocol, its sources (TCP, a command over ssh) and client, the ssh connection (`Ssh/`), the live ring and WAV files, the spectrogram (FFT) and levels, the ONNX model contract and its runner, the M4 swallow detector (the `.npy` / `.npz` reader, features, CNN, post-processing, LED, the spike filter before it, and its runner, the samples a run read for any window), the window inspector (`Inspect/`: the label groups of the windows, the even choice of windows, the standardisation, exact t-SNE, the colour scales and colour map), the OTA client, the shell (Telnet or ssh), the reading of the board's state as its profile describes it, board discovery, the settings, the marks of a recording (`Marks/`: the file, the log written as marks come, the live-to-WAV timeline, the indications of the detector, the text of the detector setup, the counts, the editing of an opened file's marks) |
+| `src/AudioStudio.App` | The Avalonia user interface (MVVM): the waveform, spectrogram, class strip, probability trace and marks controls, the view model, the window; the window inspector's window, view model, heat map and map controls |
 | `models/` | The M4 swallow detector's weights and mel matrix |
 | `targets/` | The target profiles: `xiao-esp32s3.json`, `unoq.json` |
-| `tests/AudioStudio.Core.Tests` | xUnit tests: the stream parser (every split point), the client against a stand-in server, WAV writing and reading, the FFT and the spectrogram's levels and axis, the OTA client against a stand-in of the board's OTA service, the Telnet prompt handling and the quiet queries, the parsing of the board's replies on its USB host, microphone, volume and mute, hum filter and high-pass filter with the XIAO's profile, the profiles and their checks, the ssh transport with a fake ssh (the stream, exit code 75, a refused key, the shell and its queries, no process left behind), the model contract with the test model, the M4 detector against its Python code's values (`Fixtures/`) and its windows, gaps and new streams, the spike filter and the detector behind it against the Python front-end's values (file and live, the stream's samples unchanged), the marks (file round trip and quoting, sorting, the time and sample index, a mark during memo entry, indications with their highest probability, setup rows written only on a change and their text, the counts, editing a file's marks: add, edit, move, delete, mark wrong, the indications and setup rows kept, the file removed with the last row, a write that fails), the settings (the former keys `BoardAddress` and `RecordingLabel`) |
+| `tests/AudioStudio.Core.Tests` | xUnit tests: the stream parser (every split point), the client against a stand-in server, WAV writing and reading, the FFT and the spectrogram's levels and axis, the OTA client against a stand-in of the board's OTA service, the Telnet prompt handling and the quiet queries, the parsing of the board's replies on its USB host, microphone, volume and mute, hum filter and high-pass filter with the XIAO's profile, the profiles and their checks, the ssh transport with a fake ssh (the stream, exit code 75, a refused key, the shell and its queries, no process left behind), the model contract with the test model, the M4 detector against its Python code's values (`Fixtures/`) and its windows, gaps and new streams, the spike filter and the detector behind it against the Python front-end's values (file and live, the stream's samples unchanged), the window inspector (the values before the final layer of seed 0 against the Python code's and their final layer against the seed's probability, the samples a run read for a window with and without the spike filter, the window drawn at a time, the label groups, the even choice with the cap, the standardisation, the colour scales, a file's map, t-SNE: two runs the same, clusters kept apart, a lower divergence, cancelling, few points, one or two), the marks (file round trip and quoting, sorting, the time and sample index, a mark during memo entry, indications with their highest probability, setup rows written only on a change and their text, the counts, editing a file's marks: add, edit, move, delete, mark wrong, the indications and setup rows kept, the file removed with the last row, a write that fails), the settings (the former keys `BoardAddress` and `RecordingLabel`) |
 | `tools/` | `make_test_model.py`, `make_m4_fixtures.py`, `make_icon.py`, `install_desktop.sh` |
 | `tools/unoq/` | `audio_stream.py` (runs on the UNO Q), `deploy.sh`, `make_unoq_fixtures.py`, `test_audio_stream.py` |
 

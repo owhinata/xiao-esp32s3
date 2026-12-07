@@ -106,4 +106,11 @@ and probability trace controls and `StateButton`, the tests of these,
 `tools/make_test_model.py`, `tools/make_m4_fixtures.py`,
 `tools/make_icon.py` (standard library only; ImuStudio's draws its cube with
 Pillow) and the icon it draws, `tools/unoq/` (see above for what comes from
-zaitaku-mealpace), and `README.md`.
+zaitaku-mealpace), the window inspector (`src/AudioStudio.Core/Inspect/`,
+its window, view model and controls), and `README.md`.
+
+The window inspector's t-SNE (`Inspect/Tsne.cs`) is written here after the
+algorithm and defaults of scikit-learn's `TSNE(method="exact")`
+(`sklearn/manifold/_t_sne.py`, BSD-3-Clause); no code is copied. Its colour
+map (`Inspect/HeatScale.cs`, `Viridis`) takes 11 evenly spaced colours of
+matplotlib's viridis colour map (CC0).

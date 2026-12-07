@@ -232,6 +232,20 @@ public sealed class M4Model
         return new M4Model(path, melPath, config, arch, configText, mel, seeds);
     }
 
+    /// <summary>The frequency of the FFT bin where the mel band's weight is largest (its peak), in Hz.</summary>
+    public double BandPeakHz(int band)
+    {
+        int best = 0;
+        for (int k = 1; k < Bins; k++)
+        {
+            if (_mel[band * Bins + k] > _mel[band * Bins + best])
+            {
+                best = k;
+            }
+        }
+        return best * (double)SampleRate / FftSize;
+    }
+
     /// <summary>The seeds of the ensemble, in the configuration's order.</summary>
     public IReadOnlyList<int> Seeds => Config.Seeds;
 
@@ -340,7 +354,20 @@ public sealed class M4Model
     }
 
     /// <summary>The probability of one seed (by its index in <see cref="Seeds"/>).</summary>
-    public double SeedProbability(int index, float[] mfe)
+    public double SeedProbability(int index, float[] mfe) => HeadProbability(index, SeedEmbedding(index, mfe));
+
+    /// <summary>The per-band mean of the normalisation of one seed (by its index in <see cref="Seeds"/>), 40 values.</summary>
+    public IReadOnlyList<double> SeedMean(int index) => _seeds[index].Mean;
+
+    /// <summary>The per-band standard deviation of the normalisation of one seed, 40 values.</summary>
+    public IReadOnlyList<double> SeedStd(int index) => _seeds[index].Std;
+
+    /// <summary>
+    /// The 98 x 40 values (frame-major) the network of one seed receives:
+    /// each log-mel value less the seed's band mean, divided by its band
+    /// standard deviation, in float64 and rounded to float32.
+    /// </summary>
+    public float[] Normalized(int index, float[] mfe)
     {
         if (mfe.Length != Frames * Mels)
         {
@@ -355,6 +382,24 @@ public sealed class M4Model
                 x[f * Mels + m] = (float)((mfe[f * Mels + m] - s.Mean[m]) / s.Std[m]);
             }
         }
+        return x;
+    }
+
+    /// <summary>The length of <see cref="SeedEmbedding"/>: 32 for base, 64 for t4mm.</summary>
+    public int EmbeddingLength => _seeds[0].Fc.Length;
+
+    /// <summary>
+    /// The values one seed's final linear layer takes for a window's log-mel
+    /// values (float32, all at least 0: they come after a ReLU). base: the
+    /// 32 channel means of conv3 over time and frequency. t4mm: per channel
+    /// of conv4 the mean over frequency, then the mean over time (the first
+    /// 32 values) and the maximum over time (the next 32), as m4_arch's
+    /// <c>g</c>. <see cref="HeadProbability"/> of it is <see cref="SeedProbability"/>.
+    /// </summary>
+    public float[] SeedEmbedding(int index, float[] mfe)
+    {
+        Seed s = _seeds[index];
+        float[] x = Normalized(index, mfe);
         int h = Frames, w = Mels, c = 1;
         int[] channels = [8, 16, 32];
         for (int layer = 0; layer < 3; layer++)
@@ -370,9 +415,9 @@ public sealed class M4Model
         }
         if (s.Conv.Length == 4)
         {
-            return T4mmHead(s, x, c, h, w);
+            return T4mmEmbedding(s, x, c, h, w);
         }
-        double dot = 0;
+        float[] g = new float[c];
         for (int ch = 0; ch < c; ch++)
         {
             double sum = 0;
@@ -381,8 +426,39 @@ public sealed class M4Model
             {
                 sum += x[plane + i];
             }
-            float mean = (float)sum / (h * w);
-            dot += (double)mean * s.Fc[ch];
+            g[ch] = (float)sum / (h * w);
+        }
+        return g;
+    }
+
+    /// <summary>
+    /// The final linear layer and the sigmoid of one seed on the values of
+    /// <see cref="SeedEmbedding"/>: the products summed in float64 (for t4mm
+    /// a channel's mean and maximum together), rounded to float32 with the
+    /// bias, the sigmoid in float64.
+    /// </summary>
+    public double HeadProbability(int index, float[] embedding)
+    {
+        Seed s = _seeds[index];
+        if (embedding.Length != s.Fc.Length)
+        {
+            throw new ArgumentException($"{embedding.Length} values; the final layer takes {s.Fc.Length}.");
+        }
+        double dot = 0;
+        if (s.Conv.Length == 4)
+        {
+            int c = s.Fc.Length / 2;
+            for (int ch = 0; ch < c; ch++)
+            {
+                dot += (double)embedding[ch] * s.Fc[ch] + (double)embedding[c + ch] * s.Fc[c + ch];
+            }
+        }
+        else
+        {
+            for (int ch = 0; ch < s.Fc.Length; ch++)
+            {
+                dot += (double)embedding[ch] * s.Fc[ch];
+            }
         }
         float z = (float)dot + s.FcBias;
         return 1.0 / (1.0 + Math.Exp(-(double)z));
@@ -391,16 +467,16 @@ public sealed class M4Model
     /// <summary>
     /// t4mm after conv3 (m4_arch.forward): max-pool 2, conv4 with ReLU, the
     /// mean over frequency (float32), then per channel the mean and the max
-    /// over time, [means, maxima] -> linear -> sigmoid. Sums in float64,
-    /// each mean rounded to float32 as the base head's.
+    /// over time: [means, maxima]. Sums in float64, each mean rounded to
+    /// float32 as the base head's.
     /// </summary>
-    private static double T4mmHead(Seed s, float[] x, int c, int h, int w)
+    private static float[] T4mmEmbedding(Seed s, float[] x, int c, int h, int w)
     {
         x = MaxPool2(x, c, h, w);
         h /= 2;
         w /= 2;
         x = Conv3x3Relu(x, c, h, w, s.Conv[3], s.Bias[3], c);
-        double dot = 0;
+        float[] g = new float[2 * c];
         for (int ch = 0; ch < c; ch++)
         {
             double sumT = 0;
@@ -417,11 +493,10 @@ public sealed class M4Model
                 sumT += meanF;
                 max = Math.Max(max, meanF);
             }
-            float mean = (float)sumT / h;
-            dot += (double)mean * s.Fc[ch] + (double)max * s.Fc[c + ch];
+            g[ch] = (float)sumT / h;
+            g[c + ch] = max;
         }
-        float z = (float)dot + s.FcBias;
-        return 1.0 / (1.0 + Math.Exp(-(double)z));
+        return g;
     }
 
     /// <summary>
